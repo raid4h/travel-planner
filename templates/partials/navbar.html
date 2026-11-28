@@ -6,11 +6,11 @@ Contains:
   - Logo + app name (links home)
   - Logged-out version: "Log In" link and "Get Started" button
   - Logged-in version: Dashboard / My Trips / Destinations / Budget
-    links (current page is highlighted), "+ New Trip" button and a
-    user menu (Profile, Log out)
+    links (current page is highlighted) and a user menu
+    (Profile, Log out)
 URL names it needs:
   accounts:landing, accounts:login, accounts:register,
-  accounts:profile, accounts:logout, trips:list, trips:create
+  accounts:profile, accounts:logout, trips:list
   and (optional) dashboard:home, destination-page, budget:index -
   those links only appear once the URL name exists.
 =====================================================================
@@ -59,15 +59,6 @@ URL names it needs:
     <div class="flex items-center gap-2 sm:gap-3">
       {% if user.is_authenticated %}
 
-        <a href="{% url 'trips:create' %}" class="btn-primary" aria-label="New trip">
-          <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 12h14"/><path d="M12 5v14"/>
-          </svg>
-          <span class="hidden sm:inline">New Trip</span>
-        </a>
-
-        <span class="hidden h-6 w-px bg-slate-200 sm:block" aria-hidden="true"></span>
-
         {# User menu: <details> opens and closes without any JavaScript #}
         <details class="relative" id="user-menu">
           <summary class="flex cursor-pointer list-none items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
@@ -92,7 +83,7 @@ URL names it needs:
             {# Logging out must be a POST request, so it is a small form #}
             <form method="post" action="{% url 'accounts:logout' %}">
               {% csrf_token %}
-                            <button type="submit" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50">
+              <button type="submit" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50">
                 <svg class="h-4 w-4 text-slate-400" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>
                 </svg>
