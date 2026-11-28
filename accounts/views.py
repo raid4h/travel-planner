@@ -17,6 +17,7 @@ from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.views.generic import FormView
@@ -50,7 +51,16 @@ class RegisterView(FormView):
         return super().dispatch(request, *args, **kwargs)
 
     def form_valid(self, form):
-        user = form.save()
+        try:
+            # atomic = all-or-nothing, so a failed save leaves nothing half-made
+            with transaction.atomic():
+                user = form.save()
+        except IntegrityError:
+            # Two sign-ups with the same email arrived at the same moment
+            # (e.g. a double-click). Show the normal friendly error instead
+            # of a crash page.
+            form.add_error("email", "An account with this email already exists.")
+            return self.form_invalid(form)
         login(self.request, user)  # log the new user in straight away
         messages.success(self.request, f"Welcome to Travel Planner, {user.first_name}!")
         return redirect(settings.LOGIN_REDIRECT_URL)

@@ -1,9 +1,13 @@
 #!/usr/bin/env python
 """
 Django's command-line utility for administrative tasks.
+python manage.py migrate
 Terminal 1: python manage.py runserver
 Terminal 2: npm run dev:css
 http://127.0.0.1:8000/
+
+GEMINI_API_KEYS=key1,key2
+Open the .env file, Add the line at the botto and replace key1,key2 with real keys, separated by commas.
 """
 import os
 import sys

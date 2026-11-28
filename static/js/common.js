@@ -13,6 +13,9 @@
  *        which is what Django receives when the form is saved
  *   2. User menu: closes the navbar menu when you click outside it or
  *      press Escape.
+ *   3. Submit once: a form marked data-once disables its submit button
+ *      after the first click, so a double-click cannot send it twice
+ *      (used on the Register form).
  * ===================================================================== */
 
 (function () {
@@ -185,9 +188,36 @@
     });
   }
 
+  /* ---------------------------------------------------------------
+   * 3. Submit once: forms marked data-once disable their button after
+   *    the first click, so a double-click cannot send the form twice.
+   * --------------------------------------------------------------- */
+  function initSubmitOnce() {
+    document.querySelectorAll("form[data-once]").forEach(function (form) {
+      var button = form.querySelector('button[type="submit"]');
+      if (!button) return;
+      var label = button.textContent;
+
+      form.addEventListener("submit", function () {
+        if (button.disabled) return;
+        setTimeout(function () {
+          button.disabled = true;
+          button.textContent = button.dataset.busyText || "Please wait…";
+        }, 0);
+      });
+
+      // Coming back with the browser's Back button: make it clickable again.
+      window.addEventListener("pageshow", function () {
+        button.disabled = false;
+        button.textContent = label;
+      });
+    });
+  }
+
   function init() {
     document.querySelectorAll("[data-tag-input]").forEach(initTagInput);
     initUserMenu();
+    initSubmitOnce();
   }
 
   if (document.readyState === "loading") {
