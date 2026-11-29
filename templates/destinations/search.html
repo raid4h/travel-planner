@@ -23,7 +23,7 @@
 <link rel="stylesheet" href="{% static 'css/output.css' %}">
 
 {# data-stops-url hands a value from Django (views.py) to our JavaScript. #}
-<div id="dest-page" data-stops-url="{{ stops_url }}" class="mx-auto flex max-w-6xl flex-col gap-6">
+<div id="dest-page" data-stops-url="{{ stops_url }}" data-trip-id="{{ trip_id }}" class="mx-auto flex max-w-6xl flex-col gap-6">
 
   {# ------------------------------ Page header ------------------------------ #}
   <div class="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">

@@ -10,10 +10,18 @@ from .services.weather import get_forecast, WeatherError
 
 
 class DestinationViewSet(viewsets.ModelViewSet):
-    queryset = Destination.objects.all().order_by('-created_at')
     serializer_class = DestinationSerializer
     # TODO: change to IsAuthenticated once Member 1's login is merged
     permission_classes = [AllowAny]
+    def get_queryset(self):
+        # Start with every destination, newest first.
+        queryset = Destination.objects.all().order_by('-created_at')
+        # A URL like /api/destinations/?trip=3 means "only the destinations of trip 3".
+        # isdigit() stops junk such as ?trip=abc from crashing the query.
+        trip_id = self.request.query_params.get('trip')
+        if trip_id and trip_id.isdigit():
+            queryset = queryset.filter(trip_id=trip_id)
+        return queryset    
 
     @action(detail=False, methods=['get'])
     def search(self, request):
