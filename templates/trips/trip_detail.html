@@ -73,6 +73,13 @@ Used by: trips.views.TripDetailView
       </div>
     </div>
 
+    <!-- Destinations & map (Raidah) -->
+    <div class="card mt-4 p-5">
+      <p class="stat-label">Destinations &amp; map</p>
+      <p class="mt-1 text-sm text-slate-600">Search places, see them on a map and check the weather forecast.</p>
+      <a href="{% url 'destination-page' %}?trip={{ trip.pk }}" class="mt-3 inline-block text-sm font-medium text-brand-600 hover:text-brand-700">Open destinations &amp; map &rarr;</a>
+    </div>
+
     <!-- Interests -->
     <div class="card mt-4 p-5">
       <p class="stat-label">Interests</p>

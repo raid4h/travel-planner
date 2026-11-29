@@ -203,7 +203,8 @@
         }),
       });
       await loadSaved();
-      renderResults();             // flips this result's button to "Saved"
+      lastResults = [];            // the search is finished, so forget the results...
+      renderResults();             // ...which empties the list and the "N RESULTS" label
       selectDestination(created);
     } catch (error) {
       showMessage(error.message);
