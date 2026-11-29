@@ -1,16 +1,17 @@
 from django.db import models
-
+from django.conf import settings
 
 class Destination(models.Model):
-    # THE LINK TO Nafisa's TABLE.
-    # A ForeignKey stores the id of ONE row in another table. Here: which Trip this
-    # destination belongs to. The column in PostgreSQL is called "trip_id".
-    #  - 'trips.Trip'          : a text reference to M1's model (we never edit their file)
-    #  - on_delete=CASCADE     : deleting a trip also deletes its destinations
-    #                            (and, through them, their cached weather)
-    #  - related_name          : lets other members write trip.destinations.all()
-    #  - null=True, blank=True : destinations saved before this change (Tokyo, Paris)
-    #                            and ones saved without a trip stay valid
+    # WHO saved this place. Every destination belongs to a user, so people can explore
+    # and save places even before they create a trip.
+    # (null=True only so rows saved before this change stay valid; they are hidden.)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='saved_destinations', null=True, blank=True,
+    )
+
+    # OPTIONAL link to one of Nafisa's trips. 'trips.Trip' is a text reference, so we
+    # never edit their file. CASCADE: deleting a trip deletes the destinations linked to it.
     trip = models.ForeignKey(
         'trips.Trip', on_delete=models.CASCADE,
         related_name='destinations', null=True, blank=True,
