@@ -1,10 +1,13 @@
 {% extends "base.html" %}
+{% load static %}
 {% comment %}
 =====================================================================
 File: templates/trips/trip_form.html
 Purpose: The "New trip" and "Edit trip" page (same form for both).
          URLs: /trips/new/ and /trips/<id>/edit/
 Contains:
+  - "Fill with AI" box (new trips only): type one sentence, the AI
+    fills the form below (static/js/trip_ai.js, trips/ai_views.py)
   - Section 1 "Trip basics": title, destination, country
   - Section 2 "Dates and travelers": start/end date, travelers, style
   - Section 3 "Interests": comma-separated tags (static/js/common.js
@@ -30,6 +33,26 @@ Used by: trips.views.TripCreateView and trips.views.TripUpdateView
     <p class="mt-1 text-sm text-slate-600">
       {% if is_edit %}Update the details below and save your changes.{% else %}Tell us the basics. You can change everything later.{% endif %}
     </p>
+
+    {% if not is_edit %}
+    <!-- Fill with AI (new trips only). Kept outside the form so it never submits it. -->
+    <section class="card mt-6 border-brand-200 bg-brand-50 p-6"
+             data-ai-fill data-url="{% url 'trips:ai_fill' %}">
+      <h2 class="font-semibold text-slate-900">&#10024; Describe your trip in one line</h2>
+      <p class="mt-1 text-sm text-slate-600">
+        For example: <em>5 days in Tokyo in March, 2 people, luxury, love food</em>.
+        The AI fills in the form below. You can change anything before saving.
+      </p>
+      <textarea data-ai-text rows="2" maxlength="500" class="form-input mt-4"
+                placeholder="Where, when, how many people, what you like&hellip;"></textarea>
+      <div class="mt-3 flex flex-wrap items-center gap-3">
+        <button type="button" data-ai-button class="btn btn-primary">Fill with AI</button>
+        <span class="text-xs text-slate-500">Tip: Ctrl + Enter also works.</span>
+      </div>
+      <p data-ai-ok hidden role="status" class="mt-3 text-sm text-emerald-700"></p>
+      <p data-ai-error hidden role="alert" class="mt-3 text-sm text-red-700"></p>
+    </section>
+    {% endif %}
 
     <form method="post" novalidate class="mt-6 space-y-6">
       {% csrf_token %}
@@ -94,4 +117,9 @@ Used by: trips.views.TripCreateView and trips.views.TripUpdateView
     </form>
   </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{{ block.super }}
+{% if not is_edit %}<script src="{% static 'js/trip_ai.js' %}" defer></script>{% endif %}
 {% endblock %}
