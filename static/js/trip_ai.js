@@ -22,8 +22,10 @@
   var box = document.querySelector("[data-ai-fill]");
   if (!box) return;
 
-  var form = document.querySelector('form input[name="csrfmiddlewaretoken"]');
-  form = form ? form.closest("form") : null;
+  // The trip form is the one that contains the "destination" field. (Do not
+  // pick "the first form with a CSRF token": the navbar's Logout form has one too.)
+  var destination = document.querySelector('input[name="destination"]');
+  var form = destination ? destination.closest("form") : null;
   if (!form) return;
 
   var textarea = box.querySelector("[data-ai-text]");
