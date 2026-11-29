@@ -22,6 +22,8 @@
   // Address of Member 3's itinerary-stops API. It is set in views.py and is
   // empty until Member 3's endpoint exists.
   const STOPS_URL = page.dataset.stopsUrl;
+    // The trip this page is working on ('' when opened without ?trip=).
+  const TRIP_ID = page.dataset.tripId;
 
   // The HTML elements we control (defined in search.html).
   const form = document.getElementById('search-form');
@@ -167,7 +169,8 @@
 
   // Load all saved destinations from the database and refresh list + map pins.
   async function loadSaved() {
-    const data = await api(API);
+    // With a trip, ask only for that trip's destinations: /api/destinations/?trip=3
+    const data = await api(TRIP_ID ? API + '?trip=' + TRIP_ID : API);
     // If someone later turns on DRF pagination, the list arrives inside data.results.
     saved = Array.isArray(data) ? data : data.results;
     renderSaved();
@@ -195,11 +198,13 @@
           country: place.country,
           latitude: place.latitude,
           longitude: place.longitude,
-          // TODO (after Member 1's Trip model is merged): also send the trip id here.
+          // Which trip this destination belongs to (null = no trip).
+          trip: TRIP_ID ? Number(TRIP_ID) : null,
         }),
       });
       await loadSaved();
-      renderResults();             // flips this result's button to "Saved"
+      lastResults = [];            // the search is finished, so forget the results...
+      renderResults();             // ...which empties the list and the "N RESULTS" label
       selectDestination(created);
     } catch (error) {
       showMessage(error.message);

@@ -1,10 +1,21 @@
 from django.db import models
-
+from django.conf import settings
 
 class Destination(models.Model):
-    # TODO (after Member 1 merges the Trip model): add
-    # trip = models.ForeignKey('trips.Trip', on_delete=models.CASCADE,
-    #                          related_name='destinations', null=True, blank=True)
+    # WHO saved this place. Every destination belongs to a user, so people can explore
+    # and save places even before they create a trip.
+    # (null=True only so rows saved before this change stay valid; they are hidden.)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='saved_destinations', null=True, blank=True,
+    )
+
+    # OPTIONAL link to one of Nafisa's trips. 'trips.Trip' is a text reference, so we
+    # never edit their file. CASCADE: deleting a trip deletes the destinations linked to it.
+    trip = models.ForeignKey(
+        'trips.Trip', on_delete=models.CASCADE,
+        related_name='destinations', null=True, blank=True,
+    )
     name = models.CharField(max_length=200)
     country = models.CharField(max_length=100, blank=True)
     latitude = models.FloatField()

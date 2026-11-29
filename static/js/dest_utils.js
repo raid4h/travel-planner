@@ -41,6 +41,15 @@ const DestUtils = (function () {
     return row ? decodeURIComponent(row.split('=')[1]) : '';
   }
 
+  // DRF reports problems either as {"detail": "..."} or per field, e.g.
+  // {"trip": ["Invalid pk - object does not exist."]}. This turns both into readable text.
+  function describeError(body) {
+    if (body && body.detail) return body.detail;
+    const parts = Object.entries(body || {}).map(
+      ([field, messages]) => field + ': ' + [].concat(messages).join(' '));
+    return parts.length ? parts.join(' · ') : 'Something went wrong. Please try again.';
+  }
+
   // api(url, options) calls one of OUR Django REST Framework endpoints and
   // returns the JSON answer. If the server replies with an error, it throws an
   // Error whose message comes from the "detail" field our views send back.
@@ -55,7 +64,7 @@ const DestUtils = (function () {
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
-      throw new Error(body.detail || 'Something went wrong. Please try again.');
+      throw new Error(describeError(body));
     }
     // A successful DELETE answers "204 No Content": there is no JSON to read.
     return response.status === 204 ? null : response.json();
