@@ -5,7 +5,8 @@ from .models import Destination, WeatherCache
 class DestinationSerializer(serializers.ModelSerializer):
     class Meta:
         model = Destination
-        fields = ['id', 'name', 'country', 'latitude', 'longitude', 'created_at']
+        # "trip" is the id of the Trip this destination belongs to (or null).
+        fields = ['id', 'trip', 'name', 'country', 'latitude', 'longitude', 'created_at']
         read_only_fields = ['id', 'created_at']
 
 

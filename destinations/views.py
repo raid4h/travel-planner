@@ -18,7 +18,11 @@ ITINERARY_STOPS_URL = ''
 # That is how Django knows the request really came from our own page.
 @ensure_csrf_cookie
 def destination_page(request):
-    # render() fills the template with the data below and returns the finished HTML.
+    # /destinations/?trip=3 opens the page for trip 3. Anything that is not a number is ignored.
+    trip_id = request.GET.get('trip', '')
+    if not trip_id.isdigit():
+        trip_id = ''
     return render(request, 'destinations/search.html', {
         'stops_url': ITINERARY_STOPS_URL,
+        'trip_id': trip_id,   # handed to the template, then to JavaScript
     })
