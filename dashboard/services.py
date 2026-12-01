@@ -5,6 +5,7 @@ from django.db.models.functions import Coalesce
 
 from budget.models import Expense
 from budget.services import CATEGORY_COLORS
+from destinations.models import Destination
 from itinerary.models import AIPlan
 from trips.models import Trip
 
@@ -75,6 +76,38 @@ def _enrich_trip(trip):
     }
 
 
+def get_dashboard_destinations(user):
+    """Returns saved destinations owned by the user, prioritizing active trips."""
+    qs = (
+        Destination.objects.filter(owner=user)
+        .select_related("trip")
+        .order_by("-created_at", "-id")
+    )
+    status_priority = {"ongoing": 0, "upcoming": 1, "completed": 2}
+    ranked = []
+    for idx, dest in enumerate(qs):
+        trip = dest.trip if (dest.trip_id and not dest.trip.is_archived) else None
+        priority = status_priority.get(trip.status, 3) if trip else 3
+        loc = f"{dest.name}, {dest.country}" if dest.country else dest.name
+        label = f"{loc} — {trip.title}" if trip else loc
+        ranked.append(
+            (
+                priority,
+                idx,
+                {
+                    "id": dest.id,
+                    "name": dest.name,
+                    "country": dest.country,
+                    "trip_id": trip.id if trip else None,
+                    "trip_title": trip.title if trip else "",
+                    "label": label,
+                },
+            )
+        )
+    ranked.sort(key=lambda item: (item[0], item[1]))
+    return [item for _, _, item in ranked]
+
+
 def get_dashboard_overview(user):
     """Aggregates upcoming/current trips, budget totals, and recent expenses."""
     trips_qs = (
@@ -114,6 +147,7 @@ def get_dashboard_overview(user):
         .select_related("trip")
         .order_by("-date", "-created_at")[:8]
     )
+    saved_destinations = get_dashboard_destinations(user)
 
     return {
         "all_trips": all_enriched,
@@ -121,6 +155,7 @@ def get_dashboard_overview(user):
         "upcoming_trips": upcoming_trips,
         "completed_trips": completed_trips,
         "recent_expenses": recent_expenses,
+        "saved_destinations": saved_destinations,
         "stats": {
             "total_trips": len(all_enriched),
             "ongoing_count": len(ongoing_trips),

@@ -133,3 +133,42 @@
   }
 })();
 
+(function () {
+  if (typeof WeatherCard === "undefined") return;
+
+  const destDataEl = document.getElementById("dashboard-destinations-data");
+  const selectEl = document.getElementById("dashboard-weather-select");
+  if (!destDataEl) return;
+
+  let destinations = [];
+  try {
+    destinations = JSON.parse(destDataEl.textContent) || [];
+  } catch (_) {
+    return;
+  }
+
+  if (!destinations.length) {
+    WeatherCard.clear();
+    return;
+  }
+
+  function showById(destId) {
+    const chosen =
+      destinations.find(function (d) {
+        return String(d.id) === String(destId);
+      }) || destinations[0];
+    if (chosen) {
+      WeatherCard.show(chosen);
+    }
+  }
+
+  showById(selectEl ? selectEl.value : destinations[0].id);
+
+  if (selectEl) {
+    selectEl.addEventListener("change", function () {
+      showById(selectEl.value);
+    });
+  }
+})();
+
+
