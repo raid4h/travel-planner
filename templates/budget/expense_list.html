@@ -337,6 +337,9 @@
 {% endblock %}
 
 {% block extra_js %}
+{% if saved_ai_proposal %}
+{{ saved_ai_proposal|json_script:"saved-ai-proposal-data" }}
+{% endif %}
 <script src="{% static 'js/expenses.js' %}"></script>
 {% endblock %}
 

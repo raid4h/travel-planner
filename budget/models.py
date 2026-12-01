@@ -61,3 +61,41 @@ class Expense(models.Model):
         if errors:
             raise ValidationError(errors)
 
+
+class AIBudgetProposal(models.Model):
+    """Persists Gemini AI budget and itemized pricing proposals in PostgreSQL."""
+
+    trip = models.ForeignKey(
+        "trips.Trip",
+        on_delete=models.CASCADE,
+        related_name="ai_budget_proposals",
+    )
+    currency = models.CharField(max_length=10, default="USD")
+    recommended_total_budget = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    proposed_items_total = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    summary = models.TextField(blank=True)
+    categories = models.JSONField(default=list)
+    proposed_expenses = models.JSONField(default=list)
+    is_applied = models.BooleanField(default=False)
+    applied_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        status_label = "Applied" if self.is_applied else "Pending"
+        return (
+            f"AI Proposal ({self.currency} {self.recommended_total_budget}, "
+            f"{status_label}) - {self.trip.title}"
+        )
+
+

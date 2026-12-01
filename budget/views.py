@@ -10,7 +10,11 @@ from trips.models import Trip
 
 from .forms import ExpenseForm, SetBudgetForm
 from .models import Expense
-from .services import get_trip_budget_summary, set_trip_budget
+from .services import (
+    get_trip_budget_summary,
+    get_unapplied_ai_proposal,
+    set_trip_budget,
+)
 
 
 def _require_authenticated_or_redirect(request):
@@ -69,6 +73,7 @@ def expense_list(request, trip_id):
         selected_category = ""
 
     summary = get_trip_budget_summary(trip)
+    saved_ai_proposal = get_unapplied_ai_proposal(trip)
     budget_form = SetBudgetForm(initial={"budget": trip.budget})
     expense_form = ExpenseForm(initial={"date": trip.start_date})
 
@@ -79,6 +84,7 @@ def expense_list(request, trip_id):
             "trip": trip,
             "user_trips": user_trips,
             "summary": summary,
+            "saved_ai_proposal": saved_ai_proposal,
             "expenses": expenses_qs,
             "selected_category": selected_category,
             "categories": Expense.Category.choices,

@@ -12,10 +12,11 @@ from rest_framework.test import APIClient
 
 from trips.models import Trip
 
-from .models import Expense
+from .models import AIBudgetProposal, Expense
 from .services import (
     GeminiKeyRotator,
     _build_budget_prompt,
+    _normalize_ai_proposal,
     apply_ai_proposal,
     get_trip_budget_summary,
     propose_trip_budget_with_ai,
@@ -130,11 +131,11 @@ class BudgetAndExpenseTests(TestCase):
         rate_limited_resp.json.return_value = {"error": {"message": "Quota exceeded"}}
 
         ai_payload = {
-            "recommended_total_budget": 2400,
             "summary": "Balanced 6-day Tokyo estimate for 2 travelers.",
             "categories": [
-                {"category": "accommodation", "estimated_amount": 1000, "rationale": "5 nights hotel"},
-                {"category": "food", "estimated_amount": 500, "rationale": "Local dining"},
+                {"category": "accommodation", "rationale": "5 nights hotel"},
+                {"category": "food", "rationale": "Local dining"},
+                {"category": "transport", "rationale": "Airport express + transit"},
             ],
             "proposed_expenses": [
                 {
@@ -148,6 +149,12 @@ class BudgetAndExpenseTests(TestCase):
                     "category": "food",
                     "amount": 500,
                     "notes": "2 travelers",
+                },
+                {
+                    "title": "Narita Express & Metro Passes",
+                    "category": "transport",
+                    "amount": 900,
+                    "notes": "Flights + local rail",
                 },
             ],
         }
@@ -169,18 +176,28 @@ class BudgetAndExpenseTests(TestCase):
             with patch("budget.services.requests.post", side_effect=[rate_limited_resp, ok_resp]) as mock_post:
                 proposal = propose_trip_budget_with_ai(self.trip)
                 self.assertEqual(mock_post.call_count, 2)
+                self.assertIsNotNone(proposal["id"])
                 self.assertEqual(proposal["recommended_total_budget"], "2400.00")
-                self.assertEqual(len(proposal["proposed_expenses"]), 2)
+                self.assertEqual(proposal["proposed_items_total"], "2400.00")
+                self.assertEqual(len(proposal["proposed_expenses"]), 3)
+                self.assertEqual(AIBudgetProposal.objects.filter(trip=self.trip).count(), 1)
 
-                # Apply proposal to DB
+                proposal_obj = AIBudgetProposal.objects.get(pk=proposal["id"])
+                self.assertFalse(proposal_obj.is_applied)
+
+                # Apply stored proposal from DB
                 created = apply_ai_proposal(
                     self.trip,
-                    recommended_budget=proposal["recommended_total_budget"],
-                    proposed_expenses=proposal["proposed_expenses"],
+                    proposal=proposal_obj,
+                    apply_budget=True,
+                    apply_expenses=True,
                 )
                 self.trip.refresh_from_db()
+                proposal_obj.refresh_from_db()
+                self.assertTrue(proposal_obj.is_applied)
+                self.assertIsNotNone(proposal_obj.applied_at)
                 self.assertEqual(self.trip.budget, Decimal("2400.00"))
-                self.assertEqual(len(created), 2)
+                self.assertEqual(len(created), 3)
                 self.assertTrue(all(e.is_ai_generated for e in created))
 
     def test_budget_html_views(self):
@@ -223,5 +240,122 @@ class BudgetAndExpenseTests(TestCase):
         self.assertEqual(form_resp.status_code, 200)
         self.assertContains(form_resp, "Oslo (USD)")
         self.assertNotContains(form_resp, "Oslo,")
+
+    def test_prompt_has_no_hardcoded_amounts_and_totals_computed_from_items(self):
+        today = timezone.localdate()
+        unbudgeted_trip = Trip.objects.create(
+            owner=self.user,
+            title="Kyoto Cultural Trip",
+            destination="Kyoto",
+            country="Japan",
+            start_date=today + timedelta(days=10),
+            end_date=today + timedelta(days=14),
+            travelers=2,
+            currency="USD",
+        )
+        prompt = _build_budget_prompt(unbudgeted_trip)
+        for fixed_example in ("2500.00", "900.00", "500.00", "600.00", "300.00", "120.00", "80.00"):
+            self.assertNotIn(fixed_example, prompt)
+        self.assertIn("<positive_number>", prompt)
+
+        # Even if AI omits or miscalculates totals, _normalize_ai_proposal computes exact sums
+        raw_ai = {
+            "recommended_total_budget": 99999,
+            "summary": "Computed from itemized AI estimates.",
+            "categories": [
+                {"category": "food", "estimated_amount": 1, "rationale": "Ramen & street markets"},
+            ],
+            "proposed_expenses": [
+                {"title": "Ryokan Stay", "category": "accommodation", "amount": "725.50", "notes": "3 nights"},
+                {"title": "Nishiki Market & Meals", "category": "food", "amount": 210.25, "notes": "All days"},
+                {"title": "Tea Ceremony", "category": "food", "amount": "64.25", "notes": "2 guests"},
+            ],
+        }
+        normalized = _normalize_ai_proposal(raw_ai, "USD")
+        self.assertEqual(normalized["recommended_total_budget"], "1000.00")
+        self.assertEqual(normalized["proposed_items_total"], "1000.00")
+        cat_map = {c["category"]: c for c in normalized["categories"]}
+        self.assertEqual(cat_map["accommodation"]["estimated_amount"], "725.50")
+        self.assertEqual(cat_map["food"]["estimated_amount"], "274.50")
+        self.assertEqual(cat_map["food"]["rationale"], "Ramen & street markets")
+
+    def test_ai_proposal_persisted_in_db_and_applied_by_id(self):
+        # Manual expense should never be wiped when applying AI proposal
+        manual_exp = Expense.objects.create(
+            trip=self.trip,
+            title="Visa Fee",
+            category=Expense.Category.OTHER,
+            amount=Decimal("45.00"),
+            is_ai_generated=False,
+        )
+
+        ai_payload = {
+            "summary": "Persisted Tokyo proposal.",
+            "categories": [{"category": "accommodation", "rationale": "Central hotel"}],
+            "proposed_expenses": [
+                {
+                    "title": "Shibuya Hotel",
+                    "category": "accommodation",
+                    "amount": 850,
+                    "notes": "5 nights",
+                },
+                {
+                    "title": "Metro & Shinkansen",
+                    "category": "transport",
+                    "amount": 350,
+                    "notes": "Rail passes",
+                },
+            ],
+        }
+        ok_resp = MagicMock(status_code=200)
+        ok_resp.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": json.dumps(ai_payload)}]}}]
+        }
+
+        propose_url = reverse("budget:api_ai_propose", kwargs={"trip_id": self.trip.id})
+        apply_url = reverse("budget:api_ai_apply", kwargs={"trip_id": self.trip.id})
+
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test_key", "GEMINI_API_KEYS": ""}):
+            with patch("budget.services.requests.post", return_value=ok_resp):
+                propose_resp = self.api.post(propose_url, {}, format="json")
+
+        self.assertEqual(propose_resp.status_code, 201)
+        proposal_id = propose_resp.data["id"]
+        self.assertTrue(AIBudgetProposal.objects.filter(pk=proposal_id, is_applied=False).exists())
+
+        # Reloading the HTML budget page renders the unapplied proposal from PostgreSQL
+        self.client.force_login(self.user)
+        page_resp = self.client.get(
+            reverse("budget:expense_list", kwargs={"trip_id": self.trip.id})
+        )
+        self.assertContains(page_resp, 'id="saved-ai-proposal-data"')
+        self.assertContains(page_resp, "Shibuya Hotel")
+
+        # Apply using only proposal_id (no browser-held amounts/expenses payload required)
+        apply_resp = self.api.post(
+            apply_url,
+            {
+                "proposal_id": proposal_id,
+                "apply_budget": True,
+                "apply_expenses": True,
+                "replace_existing_ai": True,
+            },
+            format="json",
+        )
+        self.assertEqual(apply_resp.status_code, 200)
+        self.assertEqual(apply_resp.data["applied_expenses_count"], 2)
+
+        self.trip.refresh_from_db()
+        self.assertEqual(self.trip.budget, Decimal("1200.00"))
+        self.assertTrue(Expense.objects.filter(pk=manual_exp.pk).exists())
+        self.assertEqual(self.trip.expenses.filter(is_ai_generated=True).count(), 2)
+        self.assertTrue(AIBudgetProposal.objects.get(pk=proposal_id).is_applied)
+
+        # Once applied, reloading HTML page no longer shows a pending unapplied proposal banner
+        after_resp = self.client.get(
+            reverse("budget:expense_list", kwargs={"trip_id": self.trip.id})
+        )
+        self.assertNotContains(after_resp, 'id="saved-ai-proposal-data"')
+
 
 
