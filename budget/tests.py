@@ -15,6 +15,7 @@ from trips.models import Trip
 from .models import Expense
 from .services import (
     GeminiKeyRotator,
+    _build_budget_prompt,
     apply_ai_proposal,
     get_trip_budget_summary,
     propose_trip_budget_with_ai,
@@ -188,4 +189,39 @@ class BudgetAndExpenseTests(TestCase):
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Tokyo Autumn Adventure")
+
+    def test_trip_without_country_in_prompt_and_templates(self):
+        today = timezone.localdate()
+        no_country_trip = Trip.objects.create(
+            owner=self.user,
+            title="City Break",
+            destination="Oslo",
+            country="",
+            start_date=today + timedelta(days=5),
+            end_date=today + timedelta(days=8),
+            travelers=1,
+            currency="USD",
+        )
+        prompt = _build_budget_prompt(no_country_trip)
+        self.assertIn("- Destination: Oslo\n", prompt)
+        self.assertNotIn("Oslo,", prompt)
+
+        prompt_with_country = _build_budget_prompt(self.trip)
+        self.assertIn("- Destination: Tokyo, Japan\n", prompt_with_country)
+
+        self.client.force_login(self.user)
+        list_resp = self.client.get(
+            reverse("budget:expense_list", kwargs={"trip_id": no_country_trip.id})
+        )
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertContains(list_resp, "<span>Oslo</span>")
+        self.assertNotContains(list_resp, "Oslo,")
+
+        form_resp = self.client.get(
+            reverse("budget:expense_create", kwargs={"trip_id": no_country_trip.id})
+        )
+        self.assertEqual(form_resp.status_code, 200)
+        self.assertContains(form_resp, "Oslo (USD)")
+        self.assertNotContains(form_resp, "Oslo,")
+
 

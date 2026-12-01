@@ -157,6 +157,11 @@ def set_trip_budget(trip, amount):
 
 
 def _build_budget_prompt(trip):
+    location_str = ", ".join(
+        part.strip()
+        for part in (trip.destination, trip.country)
+        if part and part.strip()
+    )
     interests_str = ", ".join(trip.interests) if trip.interests else "general sightseeing"
     existing_budget_hint = (
         f"The traveler currently has a target budget of {trip.budget} {trip.currency}."
@@ -169,7 +174,7 @@ def _build_budget_prompt(trip):
 
 Trip details:
 - Title: {trip.title}
-- Destination: {trip.destination}, {trip.country}
+- Destination: {location_str}
 - Dates: {trip.start_date} to {trip.end_date} ({trip.duration_days} days)
 - Travelers: {trip.travelers} person(s)
 - Travel Style: {trip.get_travel_style_display()} ({trip.travel_style})

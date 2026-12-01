@@ -5,41 +5,34 @@ from django.db.models.functions import Coalesce
 
 from budget.models import Expense
 from budget.services import CATEGORY_COLORS
+from itinerary.models import AIPlan
 from trips.models import Trip
 
 
 def get_itinerary_status(trip):
-    """
-    Safely inspects itinerary relations on Trip so Dashboard works both before
-    and after Member 3's itinerary models are merged.
-    """
-    candidate_attrs = ("itinerary_days", "days", "ai_plans", "itinerary_items", "activities")
-    for attr in candidate_attrs:
-        manager = getattr(trip, attr, None)
-        if manager is not None and hasattr(manager, "count"):
-            try:
-                count = manager.count()
-                if count > 0:
-                    return {
-                        "has_itinerary": True,
-                        "count": count,
-                        "label": "AI Plan Ready",
-                    }
-            except Exception:
-                continue
+    """Inspects Trip.ai_plans directly to report itinerary generation status."""
+    plans = list(trip.ai_plans.all())
+    if not plans:
+        return {
+            "has_itinerary": False,
+            "count": 0,
+            "label": "Not Generated",
+        }
 
-    one_to_one = getattr(trip, "itinerary", None) or getattr(trip, "ai_plan", None)
-    if one_to_one is not None:
+    generated_count = sum(
+        1 for plan in plans if plan.status == AIPlan.Status.GENERATED
+    )
+    if generated_count > 0:
         return {
             "has_itinerary": True,
-            "count": 1,
+            "count": generated_count,
             "label": "AI Plan Ready",
         }
 
     return {
         "has_itinerary": False,
-        "count": 0,
-        "label": "Not Generated",
+        "count": len(plans),
+        "label": "Draft",
     }
 
 
@@ -90,6 +83,7 @@ def get_dashboard_overview(user):
             spent_total=Coalesce(Sum("expenses__amount"), Decimal("0.00")),
             expense_count=Count("expenses"),
         )
+        .prefetch_related("ai_plans")
         .order_by("start_date")
     )
 

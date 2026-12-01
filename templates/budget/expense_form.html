@@ -17,7 +17,7 @@
       {% if is_edit %}Edit Expense{% else %}Add New Expense{% endif %}
     </h1>
     <p class="mt-1 text-sm text-gray-500">
-      {{ trip.title }} &bull; {{ trip.destination }}, {{ trip.country }} ({{ trip.currency }})
+      {{ trip.title }} &bull; {{ trip.destination }}{% if trip.country %}, {{ trip.country }}{% endif %} ({{ trip.currency }})
     </p>
 
     <form method="post" class="mt-6 space-y-4">
