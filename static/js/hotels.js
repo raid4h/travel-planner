@@ -6,14 +6,20 @@
    TWO LISTS ON THE PAGE
    1. "Hotels near this place"  (temporary, found by searching)
         destinations.js calls HotelPanel.load(place) after a search. We then:
+          - show a loading animation while we wait
           - ask OUR Django API:  GET /api/destinations/hotels/?lat=..&lon=..&trip=..
             (Django asks OpenStreetMap for hotels and filters them by the trip budget)
-          - fill the list and put purple "H" markers on the map
+          - fill the list (the user can sort it and filter it by stars)
+          - put purple "H" markers on the map
    2. "Saved hotels"            (kept in PostgreSQL, table destinations_savedhotel)
         - Save button  -> POST   /api/saved-hotels/
         - bin button   -> DELETE /api/saved-hotels/<id>/
         - on page open -> GET    /api/saved-hotels/   (or ?trip=<id> inside a trip)
         Saved hotels get amber star markers on the map.
+
+   LIST <-> MAP LINK
+   Clicking a hotel in a list moves the map to it. Clicking a marker on the map
+   highlights its row in the list and scrolls the list to it.
 
    THE STATES OF THE SEARCH LIST
      - hotels              -> the hotels that fit the budget
@@ -36,6 +42,10 @@ const HotelPanel = (function () {
   const section = document.getElementById('hotels-section');
   const subtitle = document.getElementById('hotels-subtitle');
   const messageBox = document.getElementById('hotels-message');
+  const controls = document.getElementById('hotels-controls');   // the sort + filter row
+  const sortSelect = document.getElementById('hotels-sort');
+  const starsSelect = document.getElementById('hotels-stars');
+  const countLine = document.getElementById('hotels-count');
   const list = document.getElementById('hotels-list');
   const savedList = document.getElementById('saved-hotels-list');
   const savedCount = document.getElementById('saved-hotels-count');
@@ -44,22 +54,31 @@ const HotelPanel = (function () {
   // The page's memory:
   let latestRequest = 0;      // makes sure an OLD answer never overwrites a newer one
   let saved = [];             // hotels stored in the database
-  let current = { hotels: [], currency: 'USD' }; // the hotels currently shown in the search list
+  let allHotels = [];         // EVERY hotel the server returned for the current search
+  let currency = 'USD';       // the currency of those hotels' prices
+  let sortBy = 'distance';    // current sort: 'distance' | 'price' | 'stars'
+  let minStars = 0;           // current filter: 0 = any rating
+  let activeId = null;        // the hotel highlighted in the lists (clicked row or marker)
 
   const STAR_ICON = '<path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/>';
   const EXTERNAL_ICON = '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>';
   const PLUS_ICON = '<path d="M5 12h14M12 5v14"/>';
   const CHECK_ICON = '<path d="M20 6 9 17l-5-5"/>';
   const TRASH_ICON = '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>';
+  const SPINNER_ICON = '<path d="M21 12a9 9 0 1 1-6.2-8.55"/>';
+
+  // Classes every list row shares, and the extra class that highlights the active row.
+  const ROW_CLASSES = '-mx-2 flex items-center justify-between gap-3 rounded-lg border-t border-slate-100 px-2 py-3';
+  const ACTIVE_CLASS = 'bg-violet-50';
 
   // 90 + "USD" -> "$90". If the browser does not know the currency code, fall back to "BDT 90".
-  function formatMoney(amount, currency) {
+  function formatMoney(amount, code) {
     try {
       return new Intl.NumberFormat(undefined, {
-        style: 'currency', currency: currency, maximumFractionDigits: 0,
+        style: 'currency', currency: code, maximumFractionDigits: 0,
       }).format(amount);
     } catch (error) {
-      return currency + ' ' + Math.round(amount);
+      return code + ' ' + Math.round(amount);
     }
   }
 
@@ -104,15 +123,15 @@ const HotelPanel = (function () {
   }
 
   // "~$90 / night (est.)"
-  function priceText(hotel, currency) {
-    return '~' + formatMoney(hotel.price_per_night, hotel.currency || currency) + ' / night (est.)';
+  function priceText(hotel, code) {
+    return '~' + formatMoney(hotel.price_per_night, hotel.currency || code) + ' / night (est.)';
   }
 
   // The little white box that opens when you click a hotel marker on the map.
-  function buildPopup(hotel, currency) {
+  function buildPopup(hotel, code) {
     const box = el('div', 'text-sm');
     box.appendChild(el('div', 'font-bold', hotel.name));
-    const details = [priceText(hotel, currency)];
+    const details = [priceText(hotel, code)];
     if (hotel.stars) details.push(hotel.stars + '-star');
     if (hotel.distance_km !== null && hotel.distance_km !== undefined) details.push(hotel.distance_km + ' km away');
     box.appendChild(el('div', 'mt-1 text-xs text-slate-600', details.join(' · ')));
@@ -122,7 +141,7 @@ const HotelPanel = (function () {
   }
 
   // The stars + price line shown under a hotel's name.
-  function makeMeta(hotel, currency) {
+  function makeMeta(hotel, code) {
     const meta = el('div', 'flex items-center gap-1.5 text-xs text-slate-500');
     if (hotel.stars) {
       const stars = el('span', 'flex items-center gap-0.5 text-amber-500');
@@ -131,8 +150,32 @@ const HotelPanel = (function () {
     }
     const distance = hotel.distance_km !== null && hotel.distance_km !== undefined
       ? ' · ' + hotel.distance_km + ' km' : '';
-    meta.appendChild(el('span', '', priceText(hotel, currency) + distance));
+    const price = el('span', '', priceText(hotel, code) + distance);
+    price.title = 'Estimated from the hotel’s star rating, not a live price.'; // hover tooltip
+    meta.appendChild(price);
     return meta;
+  }
+
+  // ---------------------------------------------------------------------------
+  // LIST <-> MAP LINK: highlighting one hotel
+  // ---------------------------------------------------------------------------
+
+  // Highlights the row(s) of one hotel in both lists and optionally scrolls to it.
+  function setActive(id, scrollToIt) {
+    activeId = id;
+    const rows = document.querySelectorAll('#hotels-list li, #saved-hotels-list li');
+    let first = null;
+    rows.forEach((row) => {
+      const isActive = row.dataset.hotelId === id;
+      row.classList.toggle(ACTIVE_CLASS, isActive);
+      if (isActive && !first) first = row;
+    });
+    if (scrollToIt && first) first.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  // Called by map.js when the user clicks a hotel marker.
+  function onMarkerClick(id) {
+    setActive(id, true);
   }
 
   // ---------------------------------------------------------------------------
@@ -154,17 +197,44 @@ const HotelPanel = (function () {
     return button;
   }
 
-  function renderList() {
+  // The hotels to SHOW: allHotels, minus the ones the star filter hides, in the chosen order.
+  function visibleHotels() {
+    const shown = allHotels.filter((h) => minStars === 0 || (h.stars && h.stars >= minStars));
+    const byDistance = (a, b) => a.distance_km - b.distance_km;
+    if (sortBy === 'price') shown.sort((a, b) => a.price_per_night - b.price_per_night || byDistance(a, b));
+    else if (sortBy === 'stars') shown.sort((a, b) => (b.stars || 0) - (a.stars || 0) || byDistance(a, b));
+    else shown.sort(byDistance);
+    return shown;
+  }
+
+  // Redraws the list AND the map markers from allHotels + the current sort/filter.
+  // fitToView = true zooms the map to the markers (only for a brand-new search).
+  function render(fitToView) {
+    const shown = visibleHotels();
     list.replaceChildren();
-    current.hotels.forEach((hotel) => {
-      const row = el('li', 'flex items-center justify-between gap-3 border-t border-slate-100 py-3');
+
+    // The sort/filter row only appears when there is something to sort.
+    controls.classList.toggle('hidden', allHotels.length < 2);
+    if (allHotels.length === 0) {
+      countLine.textContent = '';
+    } else if (shown.length === 0) {
+      countLine.textContent = 'No hotels match this rating filter.';
+    } else {
+      const unrated = allHotels.some((h) => !h.stars);
+      countLine.textContent = 'Showing ' + shown.length + ' of ' + allHotels.length +
+        (minStars > 0 && unrated ? ' (hotels without a star rating are hidden)' : '');
+    }
+
+    shown.forEach((hotel) => {
+      const row = el('li', ROW_CLASSES + (hotel.id === activeId ? ' ' + ACTIVE_CLASS : ''));
+      row.dataset.hotelId = hotel.id; // lets setActive() find this row
 
       // Clicking the name moves the map to the hotel and opens its popup.
       const info = el('button', 'min-w-0 flex-1 text-left');
       info.type = 'button';
       info.appendChild(el('div', 'truncate text-sm font-semibold', hotel.name));
-      info.appendChild(makeMeta(hotel, current.currency));
-      info.addEventListener('click', () => TripMap.focusHotel(hotel.id));
+      info.appendChild(makeMeta(hotel, currency));
+      info.addEventListener('click', () => { TripMap.focusHotel(hotel.id); setActive(hotel.id, false); });
 
       // Right side: Save button on top, website button below.
       const actions = el('div', 'flex flex-none flex-col gap-1.5');
@@ -172,11 +242,34 @@ const HotelPanel = (function () {
       row.append(info, actions);
       list.appendChild(row);
     });
+
+    // Markers always match what the list shows.
+    TripMap.setHotels(shown, (hotel) => buildPopup(hotel, currency), fitToView, onMarkerClick);
   }
 
+  // The sort and filter menus.
+  sortSelect.addEventListener('change', () => { sortBy = sortSelect.value; render(false); });
+  starsSelect.addEventListener('change', () => { minStars = Number(starsSelect.value); render(false); });
+
   function showMessage(text, isError) {
+    messageBox.replaceChildren();
     messageBox.textContent = text || '';
     messageBox.className = 'mt-2 text-sm ' + (isError ? 'text-red-600' : 'text-slate-500');
+  }
+
+  // The loading state: a spinning circle with text, plus grey "skeleton" rows
+  // that pulse where the hotels will appear.
+  function showLoading(text) {
+    messageBox.replaceChildren(svg(SPINNER_ICON, 'h-4 w-4 animate-spin'), text);
+    messageBox.className = 'mt-2 flex items-center gap-2 text-sm text-slate-500';
+    list.replaceChildren();
+    for (let i = 0; i < 3; i++) {
+      const row = el('li', 'flex animate-pulse items-center justify-between gap-3 border-t border-slate-100 py-3');
+      const lines = el('div', 'flex-1 space-y-2');
+      lines.append(el('div', 'h-3 w-2/3 rounded bg-slate-200'), el('div', 'h-3 w-1/2 rounded bg-slate-100'));
+      row.append(lines, el('div', 'h-8 w-20 rounded-lg bg-slate-200'));
+      list.appendChild(row);
+    }
   }
 
   // =================== PUBLIC FUNCTION: load(place) ===================
@@ -184,11 +277,13 @@ const HotelPanel = (function () {
   async function load(place) {
     const myRequest = ++latestRequest;
     section.classList.remove('hidden'); // the section stays hidden until the first search
-    list.replaceChildren();
-    current = { hotels: [], currency: 'USD' };
-    TripMap.clearHotels();
+    allHotels = [];
+    activeId = null;
+    controls.classList.add('hidden');
+    countLine.textContent = '';
     subtitle.textContent = '';
-    showMessage('Looking for hotels near ' + place.name + '… this can take a few seconds.', false);
+    TripMap.clearHotels();
+    showLoading('Finding hotels near ' + place.name + '… this can take a few seconds.');
 
     // Build the address: /api/destinations/hotels/?lat=35.68&lon=139.69&trip=3
     let url = '/api/destinations/hotels/?lat=' + encodeURIComponent(place.latitude) +
@@ -198,6 +293,7 @@ const HotelPanel = (function () {
     try {
       const data = await api(url);
       if (myRequest !== latestRequest) return; // a newer search has started: ignore this answer
+      list.replaceChildren();                  // remove the loading skeleton
 
       // Explain the budget rule in one line (only when a trip budget was used).
       if (data.budget) {
@@ -208,9 +304,9 @@ const HotelPanel = (function () {
 
       if (data.hotels.length > 0) {
         showMessage(data.notice, false); // e.g. "This trip has no budget yet..." (empty otherwise)
-        current = { hotels: data.hotels, currency: data.currency };
-        renderList();
-        TripMap.setHotels(data.hotels, (hotel) => buildPopup(hotel, data.currency));
+        allHotels = data.hotels;
+        currency = data.currency;
+        render(true);
       } else if (data.budget && data.total_found > 0) {
         // Hotels exist but none fit the budget: say so and show nothing else.
         showMessage('No hotels within your budget.', false);
@@ -219,6 +315,7 @@ const HotelPanel = (function () {
       }
     } catch (error) {
       if (myRequest !== latestRequest) return;
+      list.replaceChildren();
       showMessage(error.message, true);
     }
   }
@@ -235,7 +332,9 @@ const HotelPanel = (function () {
     }
     saved.forEach((row) => {
       const hotel = toView(row);
-      const item = el('li', 'flex items-start justify-between gap-2 border-t border-slate-100 py-3');
+      const item = el('li', '-mx-2 flex items-start justify-between gap-2 rounded-lg border-t border-slate-100 px-2 py-3' +
+        (hotel.id === activeId ? ' ' + ACTIVE_CLASS : ''));
+      item.dataset.hotelId = hotel.id;
 
       // The name gets all the free space. It wraps onto a second line instead of
       // being cut off, so the full hotel name is always readable.
@@ -243,7 +342,7 @@ const HotelPanel = (function () {
       info.type = 'button';
       info.appendChild(el('div', 'break-words text-sm font-semibold', hotel.name));
       info.appendChild(makeMeta(hotel, hotel.currency));
-      info.addEventListener('click', () => TripMap.focusHotel(hotel.id));
+      info.addEventListener('click', () => { TripMap.focusHotel(hotel.id); setActive(hotel.id, false); });
 
       const remove = el('button', 'flex h-8 w-8 flex-none items-center justify-center rounded-lg text-red-600 hover:bg-red-50');
       remove.type = 'button';
@@ -258,14 +357,14 @@ const HotelPanel = (function () {
       savedList.appendChild(item);
     });
     // Amber star markers for every saved hotel.
-    TripMap.setSavedHotels(saved.map(toView), (hotel) => buildPopup(hotel, hotel.currency));
+    TripMap.setSavedHotels(saved.map(toView), (hotel) => buildPopup(hotel, hotel.currency), onMarkerClick);
   }
 
   async function loadSaved() {
     const data = await api(TRIP_ID ? SAVED_API + '?trip=' + encodeURIComponent(TRIP_ID) : SAVED_API);
     saved = Array.isArray(data) ? data : data.results; // handles DRF pagination if it is ever turned on
     renderSaved();
-    renderList(); // refresh the Save / Saved buttons of the search list
+    if (allHotels.length > 0) render(false); // refresh the Save / Saved buttons of the search list
   }
 
   // Save one hotel: POST it to Django, which stores it in PostgreSQL.
@@ -286,7 +385,7 @@ const HotelPanel = (function () {
           latitude: hotel.latitude,
           longitude: hotel.longitude,
           price_per_night: hotel.price_per_night,
-          currency: current.currency,
+          currency: currency,
           trip: TRIP_ID ? Number(TRIP_ID) : null, // attach to the trip when we came from one
         }),
       });

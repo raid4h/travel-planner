@@ -9,7 +9,8 @@
         Django asks OpenStreetMap's geocoder (Nominatim) for coordinates.
         Nothing is saved yet; we show the results and preview one on the map.
    - presses Save                      -> POST /api/destinations/
-        Django stores the destination in PostgreSQL (Destination table).
+        Django stores the destination in PostgreSQL (Destination table),
+        owned by the logged-in user and attached to the trip when there is one.
    - clicks a saved destination        -> map flies there + weather card loads
         (GET /api/destinations/<id>/weather/)
    - presses the bin icon              -> DELETE /api/destinations/<id>/
@@ -22,7 +23,8 @@
   // Address of Member 3's itinerary-stops API. It is set in views.py and is
   // empty until Member 3's endpoint exists.
   const STOPS_URL = page.dataset.stopsUrl;
-    // The trip this page is working on ('' when opened without ?trip=).
+  // The trip this page was opened from (/destinations/?trip=3). Empty = no trip.
+  // views.py puts it into the page as data-trip-id.
   const TRIP_ID = page.dataset.tripId;
 
   // The HTML elements we control (defined in search.html).
@@ -79,9 +81,7 @@
 
   function renderResults() {
     resultsList.replaceChildren();
-    resultsCount.textContent = lastResults.length
-      ? lastResults.length + (lastResults.length === 1 ? ' RESULT' : ' RESULTS')
-      : '';
+    resultsCount.textContent = lastResults.length ? lastResults.length + ' RESULTS' : '';
     lastResults.forEach((place) => {
       const row = el('li', 'flex items-center justify-between gap-3 border-t border-slate-100 py-3');
 
@@ -100,9 +100,9 @@
     });
   }
 
-  // The search form was submitted.
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault(); // stop the browser from reloading the page
+  // runSearch(): searches for whatever is typed in the box. It is used by the Search
+  // button AND by the automatic search when the page is opened from a trip.
+  async function runSearch() {
     showMessage('');
     const query = input.value.trim();
     if (query.length < 2) {
@@ -120,14 +120,19 @@
       if (lastResults.length > 0) {
         TripMap.showPreview(lastResults[0]);
         HotelPanel.load(lastResults[0]); // hotel recommendations for the first result (hotels.js)
-      }
-      else showMessage('No places found. Try a different spelling.');
+      } else showMessage('No places found. Try a different spelling.');
     } catch (error) {
       showMessage(error.message);
     } finally {
       searchButton.disabled = false;
       searchButton.textContent = 'Search';
     }
+  }
+
+  // The search form was submitted.
+  form.addEventListener('submit', (event) => {
+    event.preventDefault(); // stop the browser from reloading the page
+    runSearch();
   });
 
   // ---------------------------------------------------------------------------
@@ -178,7 +183,7 @@
 
   // Load all saved destinations from the database and refresh list + map pins.
   async function loadSaved() {
-    // With a trip, ask only for that trip's destinations: /api/destinations/?trip=3
+    // Inside a trip we only load the destinations saved for that trip.
     const data = await api(TRIP_ID ? API + '?trip=' + TRIP_ID : API);
     // If someone later turns on DRF pagination, the list arrives inside data.results.
     saved = Array.isArray(data) ? data : data.results;
@@ -207,13 +212,13 @@
           country: place.country,
           latitude: place.latitude,
           longitude: place.longitude,
-          // Which trip this destination belongs to (null = no trip).
+          // Attach the destination to the trip we came from (null = saved without a trip).
           trip: TRIP_ID ? Number(TRIP_ID) : null,
         }),
       });
       await loadSaved();
-      lastResults = [];            // the search is finished, so forget the results...
-      renderResults();             // ...which empties the list and the "N RESULTS" label
+      lastResults = [];            // the search results have done their job: clear them
+      renderResults();
       selectDestination(created);
     } catch (error) {
       showMessage(error.message);
@@ -273,6 +278,16 @@
   HotelPanel.init(); // load the user's saved hotels and draw their markers (hotels.js)
   loadStops();
   loadSaved()
-    .then(() => { if (saved.length > 0) selectDestination(saved[0]); }) // newest first
+    .then(() => {
+      if (saved.length > 0) {
+        selectDestination(saved[0]); // newest first
+        // Opened from a trip: also show hotels around its saved destination straight away.
+        if (TRIP_ID) HotelPanel.load(saved[0]);
+      } else if (TRIP_ID && input.value.trim().length >= 2) {
+        // Opened from a trip with nothing saved yet: search the trip's destination
+        // for the user (the box is pre-filled by search.html), so no click is needed.
+        runSearch();
+      }
+    })
     .catch((error) => showMessage(error.message));
 })();

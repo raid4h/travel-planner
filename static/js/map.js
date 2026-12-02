@@ -251,16 +251,19 @@ const TripMap = (function () {
   }
 
   // setHotels(): draws one "H" marker per hotel.
-  // buildPopup(hotel) is a function (from hotels.js) that makes the popup's content.
-  function setHotels(hotels, buildPopup) {
+  //   buildPopup(hotel) -> a function (from hotels.js) that makes the popup's content
+  //   fitToView         -> true = zoom the map so every hotel is visible
+  //   onClick(id)       -> a function called when a marker is clicked (hotels.js highlights the list row)
+  function setHotels(hotels, buildPopup, fitToView, onClick) {
     clearHotels();
     hotels.forEach((hotel) => {
       hotelMarkers[hotel.id] = L.marker([hotel.latitude, hotel.longitude],
         { icon: hotelIcon(), title: hotel.name })
         .bindPopup(buildPopup(hotel))
+        .on('click', () => { if (onClick) onClick(hotel.id); })
         .addTo(hotelsLayer);
     });
-    if (hotels.length > 0) {
+    if (fitToView && hotels.length > 0) {
       // Zoom so every hotel is visible (but not closer than street level).
       map.fitBounds(hotels.map((h) => [h.latitude, h.longitude]),
         { padding: [40, 40], maxZoom: 14 });
@@ -273,13 +276,15 @@ const TripMap = (function () {
   }
 
   // setSavedHotels(): draws an amber star marker for every SAVED hotel.
-  function setSavedHotels(hotels, buildPopup) {
+  // onClick(id) is called when a marker is clicked (hotels.js highlights the list row).
+  function setSavedHotels(hotels, buildPopup, onClick) {
     savedHotelsLayer.clearLayers();
     savedHotelMarkers = {};
     hotels.forEach((hotel) => {
       savedHotelMarkers[hotel.id] = L.marker([hotel.latitude, hotel.longitude],
         { icon: savedHotelIcon(), title: hotel.name, zIndexOffset: 1000 }) // drawn on top
         .bindPopup(buildPopup(hotel))
+        .on('click', () => { if (onClick) onClick(hotel.id); })
         .addTo(savedHotelsLayer);
     });
   }
