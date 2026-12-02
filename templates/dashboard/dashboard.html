@@ -3,7 +3,7 @@
 
 {% block title %}Dashboard | Travel Planner{% endblock %}
 
-{% block head %}
+{% block extra_head %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 {% endblock %}
 
@@ -140,7 +140,7 @@
             </span>
           </div>
           <h3 class="mt-3 text-base font-bold text-gray-900">{{ item.title }}</h3>
-          <p class="text-xs font-medium text-gray-500">{{ item.destination }}, {{ item.country }}</p>
+          <p class="text-xs font-medium text-gray-500">{{ item.destination }}{% if item.country %}, {{ item.country }}{% endif %}</p>
           <p class="mt-1 text-xs text-gray-400">{{ item.start_date|date:"Y-m-d" }} &rarr; {{ item.end_date|date:"Y-m-d" }} ({{ item.duration_days }}d)</p>
 
           <div class="mt-4">
@@ -195,7 +195,7 @@
             </div>
 
             <h3 class="mt-3 text-base font-bold text-gray-900">{{ item.title }}</h3>
-            <p class="text-xs font-medium text-gray-500">{{ item.destination }}, {{ item.country }}</p>
+            <p class="text-xs font-medium text-gray-500">{{ item.destination }}{% if item.country %}, {{ item.country }}{% endif %}</p>
             <p class="mt-1 text-xs text-gray-400">{{ item.start_date|date:"Y-m-d" }} &rarr; {{ item.end_date|date:"Y-m-d" }}</p>
 
             <div class="mt-4">
@@ -278,12 +278,47 @@
       </div>
     </div>
   </div>
+
+  <!-- Destination Weather Forecast (Reuses Raidah's weather_card.html partial) -->
+  <section class="space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-lg font-bold text-gray-900">Destination Weather</h2>
+        <p class="text-xs text-gray-500">7-day forecast for your saved trip destinations</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        {% if overview.saved_destinations %}
+        <label for="dashboard-weather-select" class="text-xs font-medium uppercase tracking-wide text-gray-500">Destination:</label>
+        <select
+          id="dashboard-weather-select"
+          class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 shadow-sm focus:border-blue-500 focus:outline-none"
+        >
+          {% for dest in overview.saved_destinations %}
+          <option value="{{ dest.id }}">{{ dest.label }}</option>
+          {% endfor %}
+        </select>
+        {% endif %}
+        <a
+          href="{% url 'destination-page' %}"
+          class="text-xs font-semibold text-blue-600 hover:text-blue-700"
+        >
+          {% if overview.saved_destinations %}Manage Destinations &rarr;{% else %}+ Search &amp; Save Destination &rarr;{% endif %}
+        </a>
+      </div>
+    </div>
+
+    {% include "destinations/weather_card.html" %}
+  </section>
 </div>
 
 {{ chart_data|json_script:"dashboard-chart-data" }}
+{{ overview.saved_destinations|json_script:"dashboard-destinations-data" }}
 {% endblock %}
 
-{% block scripts %}
+{% block extra_js %}
+<script src="{% static 'js/dest_utils.js' %}"></script>
+<script src="{% static 'js/weather.js' %}"></script>
 <script src="{% static 'js/charts.js' %}"></script>
 {% endblock %}
 

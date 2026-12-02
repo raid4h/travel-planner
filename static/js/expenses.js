@@ -23,8 +23,9 @@
 
   const applyBudgetOnlyBtn = document.getElementById("btn-apply-budget-only");
   const applyBothBtn = document.getElementById("btn-apply-budget-and-items");
+  const savedProposalEl = document.getElementById("saved-ai-proposal-data");
 
-  let latestProposal = null;
+  let activeProposalId = null;
 
   function getCsrfToken() {
     const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
@@ -50,7 +51,7 @@
   }
 
   function renderProposal(proposal) {
-    latestProposal = proposal;
+    activeProposalId = proposal.id || null;
     aiRecTotalEl.textContent = `${proposal.currency || currency} ${proposal.recommended_total_budget}`;
     aiSummaryEl.textContent = proposal.summary || "";
 
@@ -84,6 +85,19 @@
         `;
       })
       .join("");
+  }
+
+  if (savedProposalEl && aiContainer && aiResult) {
+    try {
+      const savedProposal = JSON.parse(savedProposalEl.textContent);
+      if (savedProposal && savedProposal.id) {
+        renderProposal(savedProposal);
+        aiContainer.classList.remove("hidden");
+        aiResult.classList.remove("hidden");
+      }
+    } catch (_) {
+      // Ignore malformed embedded JSON
+    }
   }
 
   if (aiProposeBtn) {
@@ -121,7 +135,7 @@
   }
 
   async function applyProposal(includeExpenses) {
-    if (!latestProposal) return;
+    if (!activeProposalId) return;
     applyBudgetOnlyBtn.disabled = true;
     applyBothBtn.disabled = true;
 
@@ -133,11 +147,10 @@
           "X-CSRFToken": getCsrfToken(),
         },
         body: JSON.stringify({
+          proposal_id: activeProposalId,
           apply_budget: true,
           apply_expenses: includeExpenses,
           replace_existing_ai: true,
-          recommended_total_budget: latestProposal.recommended_total_budget,
-          proposed_expenses: latestProposal.proposed_expenses,
         }),
       });
       const data = await resp.json();

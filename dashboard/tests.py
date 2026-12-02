@@ -7,9 +7,15 @@ from django.urls import reverse
 from django.utils import timezone
 
 from budget.models import Expense
+from destinations.models import Destination
+from itinerary.models import AIPlan, ItineraryItem
 from trips.models import Trip
 
-from .services import get_dashboard_chart_data, get_dashboard_overview
+from .services import (
+    get_dashboard_chart_data,
+    get_dashboard_overview,
+    get_itinerary_status,
+)
 
 User = get_user_model()
 
@@ -82,4 +88,131 @@ class DashboardTests(TestCase):
         api_resp = self.client.get(reverse("dashboard:api_stats"))
         self.assertEqual(api_resp.status_code, 200)
         self.assertEqual(api_resp.json()["stats"]["total_spent"], "650.00")
+
+    def test_itinerary_status_uses_ai_plans_directly(self):
+        # 1. No AIPlan yet
+        self.assertEqual(
+            get_itinerary_status(self.ongoing_trip),
+            {"has_itinerary": False, "count": 0, "label": "Not Generated"},
+        )
+
+        # 2. Draft AIPlan
+        draft_plan = AIPlan.objects.create(
+            trip=self.ongoing_trip,
+            status=AIPlan.Status.DRAFT,
+        )
+        self.assertEqual(
+            get_itinerary_status(self.ongoing_trip),
+            {"has_itinerary": False, "count": 1, "label": "Draft"},
+        )
+
+        # 3. Generated AIPlan with items (also verifies overview expense sums remain exact)
+        gen_plan = AIPlan.objects.create(
+            trip=self.ongoing_trip,
+            status=AIPlan.Status.GENERATED,
+        )
+        ItineraryItem.objects.create(
+            ai_plan=gen_plan,
+            day_number=1,
+            time_block="Morning",
+            title="Fushimi Inari Shrine",
+            activity_type=ItineraryItem.ActivityType.SIGHTSEEING,
+            estimated_cost=Decimal("25.00"),
+            order=0,
+        )
+        self.assertEqual(
+            get_itinerary_status(self.ongoing_trip),
+            {"has_itinerary": True, "count": 1, "label": "AI Plan Ready"},
+        )
+
+        overview = get_dashboard_overview(self.user)
+        self.assertEqual(overview["stats"]["total_spent"], Decimal("650.00"))
+        self.assertEqual(overview["ongoing_trips"][0]["expense_count"], 2)
+        self.assertEqual(
+            overview["ongoing_trips"][0]["itinerary_status"],
+            {"has_itinerary": True, "count": 1, "label": "AI Plan Ready"},
+        )
+        self.assertEqual(
+            overview["upcoming_trips"][0]["itinerary_status"],
+            {"has_itinerary": False, "count": 0, "label": "Not Generated"},
+        )
+        draft_plan.delete()
+
+    def test_dashboard_handles_trip_without_country(self):
+        today = timezone.localdate()
+        Trip.objects.create(
+            owner=self.user,
+            title="Solo Oslo",
+            destination="Oslo",
+            country="",
+            start_date=today + timedelta(days=10),
+            end_date=today + timedelta(days=13),
+            travelers=1,
+            currency="USD",
+        )
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse("dashboard:home"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Oslo</p>")
+        self.assertNotContains(resp, "Oslo, </p>")
+
+    def test_dashboard_weather_card_and_destination_priority(self):
+        other_user = User.objects.create_user(
+            username="other_dash", password="password123"
+        )
+        Destination.objects.create(
+            owner=other_user,
+            name="Secret Island",
+            country="Fiji",
+            latitude=-17.7,
+            longitude=178.0,
+        )
+
+        self.client.force_login(self.user)
+        empty_resp = self.client.get(reverse("dashboard:home"))
+        self.assertEqual(empty_resp.status_code, 200)
+        self.assertContains(empty_resp, "Weather forecast")
+        self.assertContains(empty_resp, "+ Search &amp; Save Destination")
+        self.assertContains(empty_resp, "js/weather.js")
+        self.assertContains(empty_resp, "chart.umd.min.js")
+
+        standalone_dest = Destination.objects.create(
+            owner=self.user,
+            name="Paris",
+            country="France",
+            latitude=48.8566,
+            longitude=2.3522,
+        )
+        upcoming_dest = Destination.objects.create(
+            owner=self.user,
+            trip=self.upcoming_trip,
+            name="Bali",
+            country="Indonesia",
+            latitude=-8.4095,
+            longitude=115.1889,
+        )
+        ongoing_dest = Destination.objects.create(
+            owner=self.user,
+            trip=self.ongoing_trip,
+            name="Kyoto",
+            country="Japan",
+            latitude=35.0116,
+            longitude=135.7681,
+        )
+
+        overview = get_dashboard_overview(self.user)
+        dest_ids = [d["id"] for d in overview["saved_destinations"]]
+        self.assertEqual(
+            dest_ids,
+            [ongoing_dest.id, upcoming_dest.id, standalone_dest.id],
+        )
+
+        resp = self.client.get(reverse("dashboard:home"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'id="dashboard-weather-select"')
+        self.assertContains(resp, "Kyoto, Japan — Current Kyoto Trip")
+        self.assertContains(resp, "Bali, Indonesia — Upcoming Bali Escape")
+        self.assertNotContains(resp, "Secret Island")
+
+
 

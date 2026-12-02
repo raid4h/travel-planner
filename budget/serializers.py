@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import Expense
+from .models import AIBudgetProposal, Expense
 
 
 class ExpenseSerializer(serializers.ModelSerializer):
@@ -45,4 +45,24 @@ class TripBudgetUpdateSerializer(serializers.Serializer):
         decimal_places=2,
         min_value=Decimal("0.00"),
     )
+
+
+class AIBudgetProposalSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AIBudgetProposal
+        fields = [
+            "id",
+            "trip",
+            "currency",
+            "recommended_total_budget",
+            "proposed_items_total",
+            "summary",
+            "categories",
+            "proposed_expenses",
+            "is_applied",
+            "applied_at",
+            "created_at",
+        ]
+        read_only_fields = fields
+
 
