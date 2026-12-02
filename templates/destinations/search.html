@@ -75,6 +75,35 @@
         <ul id="results"></ul>
       </section>
 
+      {# ------------- Hotel recommendations (filled in by hotels.js) ------------- #}
+      {# Hidden until the user searches a place; hotels.js then shows it. #}
+      <section id="hotels-section" class="hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 class="text-base font-bold">Hotels near this place</h2>
+        {# One line explaining the budget rule (written by hotels.js) #}
+        <p id="hotels-subtitle" class="mt-1 text-xs text-slate-500"></p>
+        {# Status messages: "Looking for hotels...", "No hotels within your budget.", errors #}
+        <p id="hotels-message" role="status" class="mt-2 text-sm text-slate-500"></p>
+        {# The hotel rows are added here by hotels.js #}
+        <ul id="hotels-list"></ul>
+        <p class="mt-3 text-[11px] leading-snug text-slate-400">
+          Hotels from OpenStreetMap contributors. Prices are estimates from the star rating, not live quotes.
+          Rates by <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer" class="underline">Exchange Rate API</a>.
+        </p>
+      </section>
+
+      {# ------------------- Saved hotels (stored in PostgreSQL) ------------------- #}
+      <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="mb-1 flex items-baseline justify-between">
+          <h2 class="text-base font-bold">Saved hotels</h2>
+          <span id="saved-hotels-count" class="text-xs text-slate-500"></span>
+        </div>
+        {# Error line for saving / removing a hotel (written by hotels.js) #}
+        <p id="saved-hotels-message" role="alert" class="text-sm text-red-600"></p>
+        {# The saved hotel rows are added here by hotels.js #}
+        <ul id="saved-hotels-list"></ul>
+      </section>
+
+      {# ------------------- Saved destinations (stored in PostgreSQL) ------------------- #}
       <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div class="mb-3 flex items-baseline justify-between">
           <h2 class="text-base font-bold">Saved destinations</h2>
@@ -98,5 +127,6 @@
 <script src="{% static 'js/dest_utils.js' %}"></script>
 <script src="{% static 'js/weather.js' %}"></script>
 <script src="{% static 'js/map.js' %}"></script>
+<script src="{% static 'js/hotels.js' %}"></script>
 <script src="{% static 'js/destinations.js' %}"></script>
 {% endblock %}

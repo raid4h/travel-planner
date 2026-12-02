@@ -90,7 +90,10 @@
       info.type = 'button';
       info.appendChild(el('div', 'truncate text-sm font-semibold', place.name));
       info.appendChild(el('div', 'truncate text-xs text-slate-500', place.display_name));
-      info.addEventListener('click', () => TripMap.showPreview(place));
+      info.addEventListener('click', () => {
+        TripMap.showPreview(place);
+        HotelPanel.load(place); // also look for hotels around this result
+      });
 
       row.append(info, makeSaveButton(place));
       resultsList.appendChild(row);
@@ -114,7 +117,10 @@
       // the free Nominatim service allows about 1 request per second.
       lastResults = await api(API + 'search/?q=' + encodeURIComponent(query));
       renderResults();
-      if (lastResults.length > 0) TripMap.showPreview(lastResults[0]);
+      if (lastResults.length > 0) {
+        TripMap.showPreview(lastResults[0]);
+        HotelPanel.load(lastResults[0]); // hotel recommendations for the first result (hotels.js)
+      }
       else showMessage('No places found. Try a different spelling.');
     } catch (error) {
       showMessage(error.message);
@@ -154,7 +160,10 @@
       text.appendChild(el('span', 'block text-xs text-slate-500',
         d.latitude.toFixed(2) + ', ' + d.longitude.toFixed(2)));
       select.append(iconBox, text);
-      select.addEventListener('click', () => selectDestination(d));
+      select.addEventListener('click', () => {
+        selectDestination(d);
+        HotelPanel.load(d); // also show hotels around the saved destination
+      });
 
       const remove = el('button', 'flex h-8 w-8 flex-none items-center justify-center rounded-lg text-red-600 hover:bg-red-50');
       remove.type = 'button';
@@ -261,6 +270,7 @@
   // START-UP: runs once when the page opens
   // ---------------------------------------------------------------------------
   TripMap.init();
+  HotelPanel.init(); // load the user's saved hotels and draw their markers (hotels.js)
   loadStops();
   loadSaved()
     .then(() => { if (saved.length > 0) selectDestination(saved[0]); }) // newest first
