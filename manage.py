@@ -9,7 +9,6 @@ http://127.0.0.1:8000/
 import os
 import sys
 
-
 def main():
     """Run administrative tasks."""
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')

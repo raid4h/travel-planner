@@ -3,8 +3,11 @@
 # Purpose: The one address the "Fill with AI" button talks to.
 #          URL: /trips/ai-fill/  (name: trips:ai_fill)
 # Contains:
-#   - ai_fill: receives {"text": "..."} as JSON from the trip form,
-#     asks trips.ai for form values and answers with JSON:
+#   - ai_fill: receives {"text": "...", "current": {...}} as JSON from the
+#     trip form. "current" (optional) holds the values already in the form;
+#     with it the sentence is a change to apply ("make it luxury"), without
+#     it the sentence creates a trip. Asks trips.ai for form values and
+#     answers with JSON:
 #         {"ok": true,  "trip": {...form values...}}
 #         {"ok": false, "error": "friendly message"}
 #     Only logged-in users, only POST, and at most 20 uses per hour per
@@ -34,6 +37,7 @@ def ai_fill(request):
     try:
         body = json.loads(request.body or b"{}")
         text = body.get("text", "") if isinstance(body, dict) else ""
+        current = body.get("current") if isinstance(body, dict) else None
     except ValueError:
         return _fail("Could not read your request.", 400)
 
@@ -44,7 +48,7 @@ def ai_fill(request):
         return _fail("You have used the AI a lot this hour. Please fill the form by hand or try later.", 429)
 
     try:
-        trip = parse_trip_request(text)
+        trip = parse_trip_request(text, current)
     except TripAIError as error:
         if error.status != 400:
             cache.set(key, used + 1, 3600)

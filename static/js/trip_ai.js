@@ -1,18 +1,27 @@
 /* =====================================================================
  * File: static/js/trip_ai.js
- * Purpose: Makes the "Fill with AI" box on the New trip page work.
- *          Loaded only by templates/trips/trip_form.html.
+ * Purpose: Makes the "AI" box on the trip form work (New trip AND Edit
+ *          trip). Loaded only by templates/trips/trip_form.html.
  * Contains:
- *   - Click handler: sends the sentence to /trips/ai-fill/ (JSON),
+ *   - Two modes, chosen automatically:
+ *       FILL   (the form has no destination yet): your sentence creates
+ *              the trip, e.g. "5 days in Tokyo, 2 people, luxury".
+ *       REFINE (the form already has a destination): your sentence is a
+ *              change to what is there, e.g. "make it luxury and add 2
+ *              days". The current form values are sent along with it.
+ *     The button and the hint text change to match the mode.
+ *   - Click handler: sends {text, current} to /trips/ai-fill/ (JSON),
  *     then writes the answer into the trip form fields and interest
  *     chips. Nothing is saved - the user reviews the form and presses
- *     "Create trip" as usual.
+ *     the normal Create / Save button.
  *   - Friendly messages for empty input, quota used up and network
  *     problems. The form always keeps working by hand.
  * Expected HTML (see templates/trips/trip_form.html):
  *   <div data-ai-fill data-url="...">
  *     <textarea data-ai-text>, <button data-ai-button>,
- *     <p data-ai-ok hidden>, <p data-ai-error hidden>
+ *     <p data-ai-ok hidden>, <p data-ai-error hidden>,
+ *     any element with data-fill-text="..." data-refine-text="..."
+ *     (its text is swapped to match the mode)
  *   </div>
  * ===================================================================== */
 
@@ -32,7 +41,6 @@
   var button = box.querySelector("[data-ai-button]");
   var okMessage = box.querySelector("[data-ai-ok]");
   var errorMessage = box.querySelector("[data-ai-error]");
-  var buttonLabel = button.textContent;
 
   // Plain fields that are filled by name.
   var FIELDS = [
@@ -40,22 +48,67 @@
     "travelers", "travel_style", "budget", "currency", "notes"
   ];
 
+  var busy = false;
+
+  function field(name) {
+    return form.querySelector('[name="' + name + '"]');
+  }
+
+  /* ---------------------------------------------------------------
+   * Mode: FILL (empty form) or REFINE (form already has a trip)
+   * --------------------------------------------------------------- */
+  function isRefine() {
+    return destination.value.trim() !== "";
+  }
+
+  function updateMode() {
+    var refine = isRefine();
+    button.textContent = busy ? "Thinking…" : (refine ? "Refine with AI" : "Fill with AI");
+    textarea.placeholder = refine
+      ? "What should change? e.g. make it luxury and add 2 days"
+      : "Where, when, how many people, what you like…";
+    box.querySelectorAll("[data-fill-text]").forEach(function (el) {
+      el.textContent = refine ? el.dataset.refineText : el.dataset.fillText;
+    });
+  }
+
+  // The values that are in the form right now (sent so the AI can change them).
+  function currentTrip() {
+    var current = {};
+    FIELDS.forEach(function (name) {
+      var input = field(name);
+      current[name] = input ? input.value : "";
+    });
+    var interests = field("interests");
+    current.interests = interests && interests.value
+      ? interests.value.split(",").map(function (t) { return t.trim(); }).filter(Boolean)
+      : [];
+    return current;
+  }
+
+  /* ---------------------------------------------------------------
+   * Messages and busy state
+   * --------------------------------------------------------------- */
   function show(kind, message) {
     okMessage.hidden = kind !== "ok";
     errorMessage.hidden = kind !== "error";
     (kind === "ok" ? okMessage : errorMessage).textContent = message || "";
   }
 
-  function setBusy(busy) {
-    button.disabled = busy;
-    textarea.disabled = busy;
-    button.textContent = busy ? "Thinking…" : buttonLabel;
+  function setBusy(value) {
+    busy = value;
+    button.disabled = value;
+    textarea.disabled = value;
+    updateMode();
   }
 
+  /* ---------------------------------------------------------------
+   * Writing the AI's answer into the form
+   * --------------------------------------------------------------- */
   function fill(trip) {
     FIELDS.forEach(function (name) {
       var value = trip[name];
-      var input = form.querySelector('[name="' + name + '"]');
+      var input = field(name);
       // Empty answers (e.g. no dates mentioned) keep whatever is already there.
       if (input && value !== "" && value !== null && value !== undefined) {
         input.value = value;
@@ -63,7 +116,7 @@
     });
 
     var interests = trip.interests || [];
-    var original = form.querySelector('[name="interests"]');
+    var original = field("interests");
     if (original) original.value = interests.join(", ");
     var tagRoot = form.querySelector("[data-tag-input]");
     if (tagRoot) {
@@ -71,12 +124,21 @@
     }
   }
 
+  /* ---------------------------------------------------------------
+   * Sending
+   * --------------------------------------------------------------- */
   function send() {
     var text = textarea.value.trim();
     if (text.length < 5) {
-      show("error", "Type a sentence about your trip first.");
+      show("error", isRefine()
+        ? "Type what you want to change first, e.g. make it luxury."
+        : "Type a sentence about your trip first.");
       return;
     }
+
+    var refine = isRefine();
+    var payload = { text: text };
+    if (refine) payload.current = currentTrip();
 
     var token = form.querySelector('input[name="csrfmiddlewaretoken"]').value;
     show("none");
@@ -86,7 +148,7 @@
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": token },
-      body: JSON.stringify({ text: text })
+      body: JSON.stringify(payload)
     })
       .then(function (response) {
         return response.json().catch(function () {
@@ -96,7 +158,9 @@
       .then(function (data) {
         if (data.ok) {
           fill(data.trip);
-          show("ok", "Filled in. Please check everything, then press Create trip.");
+          textarea.value = "";   // ready for the next change
+          show("ok", (refine ? "Updated. " : "Filled in. ") +
+            "Check the form below. You can ask for another change, or save the trip.");
         } else {
           show("error", data.error || "Something went wrong. Please try again.");
         }
@@ -116,4 +180,9 @@
       send();
     }
   });
+
+  // Typing a destination by hand also switches the button to "Refine".
+  destination.addEventListener("input", updateMode);
+
+  updateMode();
 })();
