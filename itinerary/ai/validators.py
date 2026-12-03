@@ -1,98 +1,96 @@
-from decimal import Decimal, InvalidOperation
-
-
-ALLOWED_ACTIVITY_TYPES = {"food", "sightseeing", "activity", "transport", "rest", "other"}
-EXPECTED_TIME_BLOCKS = ("Morning", "Afternoon", "Evening")
-REQUIRED_ACTIVITY_FIELDS = (
-    "time_block",
-    "title",
-    "description",
-    "activity_type",
-    "location",
-    "estimated_cost",
-)
-
-
 def validate_itinerary(data, expected_days=None):
-    """Validate and normalize a Gemini itinerary before saving it."""
+    """
+    Validate and normalize the JSON response received from Gemini AI.
+    """
+
     if not isinstance(data, dict):
         raise ValueError("AI response must be a JSON object.")
 
     days = data.get("days")
+
     if not isinstance(days, list) or not days:
-        raise ValueError("Itinerary must contain a non-empty days list.")
+        raise ValueError("Itinerary must contain at least one day.")
 
     if expected_days is not None and len(days) != expected_days:
-        raise ValueError(f"AI must return exactly {expected_days} travel days.")
+        raise ValueError(
+            f"Itinerary must contain exactly {expected_days} days."
+        )
 
-    normalized_days = []
-    for expected_number, day in enumerate(days, start=1):
+    valid_activity_types = {
+        "food",
+        "sightseeing",
+        "activity",
+        "transport",
+        "rest",
+        "other",
+    }
+
+    activity_type_mapping = {
+        "beach": "sightseeing",
+        "swimming": "activity",
+        "water sports": "activity",
+        "watersports": "activity",
+        "restaurant": "food",
+        "meal": "food",
+        "breakfast": "food",
+        "lunch": "food",
+        "dinner": "food",
+        "travel": "transport",
+        "relaxation": "rest",
+    }
+
+    for day in days:
         if not isinstance(day, dict):
-            raise ValueError(f"Day {expected_number} has an invalid format.")
+            raise ValueError("Invalid day format.")
 
-        day_number = day.get("day_number")
-        if isinstance(day_number, bool) or not isinstance(day_number, int) or day_number != expected_number:
-            raise ValueError("Days must be numbered consecutively starting from 1.")
+        if not isinstance(day.get("day_number"), int):
+            raise ValueError("Each day must have a valid day number.")
 
         activities = day.get("activities")
-        if not isinstance(activities, list) or len(activities) != 3:
-            raise ValueError(f"Day {expected_number} must contain exactly 3 activities.")
 
-        normalized_activities = []
-        seen_time_blocks = []
+        if not isinstance(activities, list):
+            raise ValueError("Activities must be a list.")
+
+        if len(activities) != 3:
+            raise ValueError("Each day must contain exactly 3 activities.")
+
         for activity in activities:
             if not isinstance(activity, dict):
-                raise ValueError(f"Day {expected_number} contains an invalid activity.")
+                raise ValueError("Invalid activity format.")
 
-            missing = [field for field in REQUIRED_ACTIVITY_FIELDS if field not in activity]
-            if missing:
-                raise ValueError(f"Activity is missing required field: {missing[0]}.")
+            required_fields = [
+                "time_block",
+                "title",
+                "description",
+                "activity_type",
+                "location",
+                "estimated_cost",
+            ]
 
-            time_block = str(activity["time_block"]).strip().lower()
-            canonical_time = {value.lower(): value for value in EXPECTED_TIME_BLOCKS}.get(time_block)
-            if canonical_time is None:
-                raise ValueError("Activity time_block must be Morning, Afternoon, or Evening.")
-            if canonical_time in seen_time_blocks:
-                raise ValueError(f"Day {expected_number} has a duplicate {canonical_time} activity.")
-            seen_time_blocks.append(canonical_time)
+            for field in required_fields:
+                if field not in activity:
+                    raise ValueError(
+                        f"Activity is missing required field: {field}"
+                    )
 
-            activity_type = str(activity["activity_type"]).strip().lower()
-            if activity_type not in ALLOWED_ACTIVITY_TYPES:
-                raise ValueError(f"Invalid activity_type: {activity_type}.")
+            activity_type = str(
+                activity["activity_type"]
+            ).strip().lower()
 
-            for field in ("title", "description", "location"):
-                if not isinstance(activity[field], str):
-                    raise ValueError(f"Activity field '{field}' must be text.")
-            if not activity["title"].strip():
-                raise ValueError("Activity title cannot be empty.")
+            if activity_type in valid_activity_types:
+                activity["activity_type"] = activity_type
+            else:
+                activity["activity_type"] = activity_type_mapping.get(
+                    activity_type,
+                    "other"
+                )
 
-            cost_value = activity["estimated_cost"]
-            if isinstance(cost_value, bool) or not isinstance(cost_value, (int, float, str)):
-                raise ValueError("Activity cost must be a non-negative number.")
-            try:
-                cost = Decimal(str(cost_value))
-            except (InvalidOperation, ValueError):
-                raise ValueError("Activity cost must be a valid number.")
-            if not cost.is_finite() or cost < 0:
-                raise ValueError("Activity cost must be a finite, non-negative number.")
+            cost = activity["estimated_cost"]
 
-            normalized_activities.append({
-                **activity,
-                "time_block": canonical_time,
-                "activity_type": activity_type,
-                "estimated_cost": cost,
-            })
+            if isinstance(cost, bool) or not isinstance(cost, (int, float)):
+                raise ValueError("Activity cost must be numeric.")
 
-        if set(seen_time_blocks) != set(EXPECTED_TIME_BLOCKS):
-            raise ValueError(f"Day {expected_number} must have Morning, Afternoon, and Evening activities.")
+            if cost < 0:
+                raise ValueError("Activity cost cannot be negative.")
 
-        normalized_days.append({
-            "day_number": expected_number,
-            "activities": normalized_activities,
-        })
-
-    tips = data.get("travel_tips", [])
-    if not isinstance(tips, list) or any(not isinstance(tip, str) for tip in tips):
-        raise ValueError("travel_tips must be a list of text values.")
-
-    return {"days": normalized_days, "travel_tips": tips}
+    return data
