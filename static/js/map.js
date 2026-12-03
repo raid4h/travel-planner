@@ -20,8 +20,10 @@
 const TripMap = (function () {
   const { el } = DestUtils;
 
-  // One colour per itinerary day (Day 1 = blue, Day 2 = purple ...). Repeats after 5 days.
-  const DAY_COLORS = ['#2563EB', '#7C3AED', '#0D9488', '#D97706', '#DB2777'];
+  // One colour per itinerary day (Day 1 = red, Day 2 = green ...). Repeats after 5 days.
+  // Deliberately NOT blue or purple: blue is used for saved destinations and purple for
+  // hotels, so itinerary stops are easy to tell apart on the map.
+  const DAY_COLORS = ['#DC2626', '#16A34A', '#EA580C', '#DB2777', '#78350F'];
 
   let map;                  // the Leaflet map object
   let savedLayer;           // a "layer group" = a box holding all the saved-destination pins
