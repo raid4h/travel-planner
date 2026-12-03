@@ -112,7 +112,8 @@
         {# Click-to-open explanation of the "est." prices (plain HTML, no JavaScript needed) #}
         <details class="mt-3 text-xs text-slate-500">
           <summary class="cursor-pointer select-none font-medium text-slate-600">&#9432; How are prices estimated?</summary>
-          <p class="mt-1.5 leading-snug">
+          {# hotels.js rewrites this text in the trip's currency once hotels are loaded; this is the US-dollar fallback #}
+          <p id="hotels-info-text" class="mt-1.5 leading-snug">
             OpenStreetMap has no real hotel prices, so we estimate one room for one night from the star rating:
             1&#9733; $40, 2&#9733; $60, 3&#9733; $90, 4&#9733; $160, 5&#9733; $300. With no rating we use the type
             (hostel $25, guest house $55, motel $50, hotel $80). Your hotel budget is 40% of the trip budget,

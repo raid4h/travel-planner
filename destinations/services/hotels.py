@@ -254,14 +254,15 @@ def budget_allowance(trip):
 
 def search_hotels(lat, lon, trip=None):
     """
-    Find hotels near (lat, lon) and, when a trip with a budget is given, keep only
-    the hotels whose estimated nightly price fits the budget.
+    Find hotels near (lat, lon), show their prices in the TRIP'S currency, and, when
+    the trip has a budget, keep only the hotels whose estimated nightly price fits it.
 
     Returns a dictionary the frontend can show directly:
       hotels       the hotels to display (already filtered and limited)
       total_found  how many hotels exist nearby before the budget filter
-      currency     the currency of every price_per_night value
+      currency     the currency of every price (the trip's currency, or USD without a trip)
       budget       the allowance used (or None if hotels were not filtered)
+      estimates    our price table in that currency (for the "How are prices estimated?" box)
       notice       an optional sentence explaining why hotels were not filtered
     """
     # Round to ~1 km so nearby searches share one cached Overpass answer.
@@ -270,22 +271,27 @@ def search_hotels(lat, lon, trip=None):
     hotels = parse_elements(elements, lat, lon)
 
     result = {"total_found": len(hotels), "currency": "USD", "budget": None, "notice": ""}
-    allowance = budget_allowance(trip)
+    allowance = None
     rate = 1.0  # how many units of the result currency equal 1 USD (1.0 = stay in dollars)
 
     if trip is None:
-        result["notice"] = "Open this page from one of your trips to filter hotels by its budget."
-    elif allowance is None:
-        result["notice"] = "This trip has no budget yet, so hotels are not filtered."
-    elif allowance is not None:
+        result["notice"] = "Open this page from one of your trips to see prices in its currency and filter by its budget."
+    else:
+        # Step A: prices are ALWAYS shown in the trip's currency, whether or not the trip has a budget.
+        code = (trip.currency or "USD").upper()
         try:
-            rate = usd_to(allowance["currency"])  # how many trip-currency units = 1 USD
-            result["currency"] = allowance["currency"]
-            result["budget"] = allowance
+            rate = usd_to(code)  # how many trip-currency units equal 1 USD
+            result["currency"] = code
+            allowance = budget_allowance(trip)
+            # Step B: only a trip WITH a budget filters the hotels.
+            if allowance is None:
+                result["notice"] = "This trip has no budget yet, so hotels are not filtered."
+            else:
+                result["budget"] = allowance
         except CurrencyError:
-            allowance = None
-            result["notice"] = ("Could not convert prices to %s, so hotels are shown "
-                                "in US dollars without a budget filter." % trip.currency)
+            rate = 1.0
+            result["notice"] = ("Could not convert prices to %s, so they are shown "
+                                "in US dollars without a budget filter." % code)
 
     if is_old:
         result["notice"] = (result["notice"] + " " if result["notice"] else "") + \
@@ -294,8 +300,13 @@ def search_hotels(lat, lon, trip=None):
     for hotel in hotels:
         hotel["price_per_night"] = round(hotel.pop("price_usd") * rate, 2)
 
-    if allowance is not None:
+    if result["budget"] is not None:
         hotels = [h for h in hotels if h["price_per_night"] <= allowance["per_night"]]
 
+    # Our estimate table, converted to the same currency, so the page can explain the prices.
+    result["estimates"] = {
+        "stars": {str(stars): round(price * rate, 2) for stars, price in STAR_PRICES_USD.items()},
+        "kinds": {kind: round(price * rate, 2) for kind, price in KIND_PRICES_USD.items()},
+    }
     result["hotels"] = hotels[:MAX_RESULTS]
     return result

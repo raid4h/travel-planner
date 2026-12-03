@@ -46,6 +46,7 @@ const HotelPanel = (function () {
   const sortSelect = document.getElementById('hotels-sort');
   const starsSelect = document.getElementById('hotels-stars');
   const countLine = document.getElementById('hotels-count');
+  const infoText = document.getElementById('hotels-info-text'); // the "How are prices estimated?" text
   const list = document.getElementById('hotels-list');
   const savedList = document.getElementById('saved-hotels-list');
   const savedCount = document.getElementById('saved-hotels-count');
@@ -251,6 +252,24 @@ const HotelPanel = (function () {
   sortSelect.addEventListener('change', () => { sortBy = sortSelect.value; render(false); });
   starsSelect.addEventListener('change', () => { minStars = Number(starsSelect.value); render(false); });
 
+  // Writes the "How are prices estimated?" text using OUR price table in the trip's currency.
+  // `estimates` comes from the server (hotels.py) already converted, so the page never shows
+  // dollar amounts to someone whose trip is in another currency.
+  function renderInfo(estimates, code) {
+    if (!estimates || !infoText) return; // nothing to do without data or the text box
+    const money = (amount) => formatMoney(amount, code);
+    const stars = ['1', '2', '3', '4', '5'].map((n) => n + '\u2605 ' + money(estimates.stars[n])).join(', ');
+    const kinds = estimates.kinds;
+    infoText.textContent =
+      'OpenStreetMap has no real hotel prices, so we estimate one room for one night from the star rating: ' +
+      stars + '. With no rating we use the type (hostel ' + money(kinds.hostel) +
+      ', guest house ' + money(kinds.guest_house) + ', motel ' + money(kinds.motel) +
+      ', hotel ' + money(kinds.hotel) + '). Prices are in ' + code +
+      (code === 'USD' ? '' : ', converted from US dollars at today\u2019s exchange rate') +
+      '. Your hotel budget is 40% of the trip budget, divided by the nights and the rooms ' +
+      '(2 travelers per room). These are not live quotes.';
+  }
+
   function showMessage(text, isError) {
     messageBox.replaceChildren();
     messageBox.textContent = text || '';
@@ -294,6 +313,7 @@ const HotelPanel = (function () {
       const data = await api(url);
       if (myRequest !== latestRequest) return; // a newer search has started: ignore this answer
       list.replaceChildren();                  // remove the loading skeleton
+      renderInfo(data.estimates, data.currency); // the explanation box, in the trip's currency
 
       // Explain the budget rule in one line (only when a trip budget was used).
       if (data.budget) {
