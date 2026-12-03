@@ -105,7 +105,7 @@ class TripCreateView(LoginRequiredMixin, CreateView):
     template_name = "trips/trip_form.html"
 
     def form_valid(self, form):
-        form.instance.owner = self.request.user  # the owner is always YOU
+        form.instance.owner = self.request.user
         messages.success(self.request, "Trip created.")
         return super().form_valid(form)
 

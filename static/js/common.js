@@ -11,8 +11,13 @@
  *      - Click the x on a chip to remove it
  *      - The real (hidden) box keeps the value "Food, Museums, Hiking",
  *        which is what Django receives when the form is saved
+ *      - It also listens for a "tags:set" event, which static/js/trip_ai.js
+ *        sends to replace all chips at once ("Fill with AI")
  *   2. User menu: closes the navbar menu when you click outside it or
  *      press Escape.
+ *   3. Submit once: a form marked data-once disables its submit button
+ *      after the first click, so a double-click cannot send it twice
+ *      (used on the Register form).
  * ===================================================================== */
 
 (function () {
@@ -163,6 +168,14 @@
     // Clicking the grey area focuses the typing box.
     box.addEventListener("click", function (e) { if (e.target === box) typing.focus(); });
 
+    // "Fill with AI" (static/js/trip_ai.js) replaces all chips in one go:
+    //   root.dispatchEvent(new CustomEvent("tags:set", { detail: { tags: [...] } }))
+    root.addEventListener("tags:set", function (e) {
+      tags = [];
+      ((e.detail && e.detail.tags) || []).forEach(function (t) { addTag(t, true); });
+      render();
+    });
+
     render();
   }
 
@@ -185,9 +198,36 @@
     });
   }
 
+  /* ---------------------------------------------------------------
+   * 3. Submit once: forms marked data-once disable their button after
+   *    the first click, so a double-click cannot send the form twice.
+   * --------------------------------------------------------------- */
+  function initSubmitOnce() {
+    document.querySelectorAll("form[data-once]").forEach(function (form) {
+      var button = form.querySelector('button[type="submit"]');
+      if (!button) return;
+      var label = button.textContent;
+
+      form.addEventListener("submit", function () {
+        if (button.disabled) return;
+        setTimeout(function () {
+          button.disabled = true;
+          button.textContent = button.dataset.busyText || "Please wait…";
+        }, 0);
+      });
+
+      // Coming back with the browser's Back button: make it clickable again.
+      window.addEventListener("pageshow", function () {
+        button.disabled = false;
+        button.textContent = label;
+      });
+    });
+  }
+
   function init() {
     document.querySelectorAll("[data-tag-input]").forEach(initTagInput);
     initUserMenu();
+    initSubmitOnce();
   }
 
   if (document.readyState === "loading") {

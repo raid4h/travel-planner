@@ -36,7 +36,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include('accounts.urls')),       #Nafisa
     path('', include('trips.urls')),          #Nafisa (Trip management)
-    path('', include('destinations.urls')),   #Raidah's feature
+    path('', include('destinations.urls')),   #Raidah's feature (Destinations / Map / Weather)
     path('', include('budget.urls')),         #Alimul's feature (Budget & Expenses)
     path('', include('dashboard.urls')),
     path('', include('itinerary.urls')),      #Mariam's feature(itinerary)

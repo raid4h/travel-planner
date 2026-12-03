@@ -9,7 +9,8 @@
         Django asks OpenStreetMap's geocoder (Nominatim) for coordinates.
         Nothing is saved yet; we show the results and preview one on the map.
    - presses Save                      -> POST /api/destinations/
-        Django stores the destination in PostgreSQL (Destination table).
+        Django stores the destination in PostgreSQL (Destination table),
+        owned by the logged-in user and attached to the trip when there is one.
    - clicks a saved destination        -> map flies there + weather card loads
         (GET /api/destinations/<id>/weather/)
    - presses the bin icon              -> DELETE /api/destinations/<id>/
@@ -22,6 +23,9 @@
   // Address of Member 3's itinerary-stops API. It is set in views.py and is
   // empty until Member 3's endpoint exists.
   const STOPS_URL = page.dataset.stopsUrl;
+  // The trip this page was opened from (/destinations/?trip=3). Empty = no trip.
+  // views.py puts it into the page as data-trip-id.
+  const TRIP_ID = page.dataset.tripId;
 
   // The HTML elements we control (defined in search.html).
   const form = document.getElementById('search-form');
@@ -77,9 +81,7 @@
 
   function renderResults() {
     resultsList.replaceChildren();
-    resultsCount.textContent = lastResults.length
-      ? lastResults.length + (lastResults.length === 1 ? ' RESULT' : ' RESULTS')
-      : '';
+    resultsCount.textContent = lastResults.length ? lastResults.length + ' RESULTS' : '';
     lastResults.forEach((place) => {
       const row = el('li', 'flex items-center justify-between gap-3 border-t border-slate-100 py-3');
 
@@ -88,16 +90,19 @@
       info.type = 'button';
       info.appendChild(el('div', 'truncate text-sm font-semibold', place.name));
       info.appendChild(el('div', 'truncate text-xs text-slate-500', place.display_name));
-      info.addEventListener('click', () => TripMap.showPreview(place));
+      info.addEventListener('click', () => {
+        TripMap.showPreview(place);
+        HotelPanel.load(place); // also look for hotels around this result
+      });
 
       row.append(info, makeSaveButton(place));
       resultsList.appendChild(row);
     });
   }
 
-  // The search form was submitted.
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault(); // stop the browser from reloading the page
+  // runSearch(): searches for whatever is typed in the box. It is used by the Search
+  // button AND by the automatic search when the page is opened from a trip.
+  async function runSearch() {
     showMessage('');
     const query = input.value.trim();
     if (query.length < 2) {
@@ -112,14 +117,22 @@
       // the free Nominatim service allows about 1 request per second.
       lastResults = await api(API + 'search/?q=' + encodeURIComponent(query));
       renderResults();
-      if (lastResults.length > 0) TripMap.showPreview(lastResults[0]);
-      else showMessage('No places found. Try a different spelling.');
+      if (lastResults.length > 0) {
+        TripMap.showPreview(lastResults[0]);
+        HotelPanel.load(lastResults[0]); // hotel recommendations for the first result (hotels.js)
+      } else showMessage('No places found. Try a different spelling.');
     } catch (error) {
       showMessage(error.message);
     } finally {
       searchButton.disabled = false;
       searchButton.textContent = 'Search';
     }
+  }
+
+  // The search form was submitted.
+  form.addEventListener('submit', (event) => {
+    event.preventDefault(); // stop the browser from reloading the page
+    runSearch();
   });
 
   // ---------------------------------------------------------------------------
@@ -152,7 +165,10 @@
       text.appendChild(el('span', 'block text-xs text-slate-500',
         d.latitude.toFixed(2) + ', ' + d.longitude.toFixed(2)));
       select.append(iconBox, text);
-      select.addEventListener('click', () => selectDestination(d));
+      select.addEventListener('click', () => {
+        selectDestination(d);
+        HotelPanel.load(d); // also show hotels around the saved destination
+      });
 
       const remove = el('button', 'flex h-8 w-8 flex-none items-center justify-center rounded-lg text-red-600 hover:bg-red-50');
       remove.type = 'button';
@@ -167,7 +183,8 @@
 
   // Load all saved destinations from the database and refresh list + map pins.
   async function loadSaved() {
-    const data = await api(API);
+    // Inside a trip we only load the destinations saved for that trip.
+    const data = await api(TRIP_ID ? API + '?trip=' + TRIP_ID : API);
     // If someone later turns on DRF pagination, the list arrives inside data.results.
     saved = Array.isArray(data) ? data : data.results;
     renderSaved();
@@ -195,11 +212,13 @@
           country: place.country,
           latitude: place.latitude,
           longitude: place.longitude,
-          // TODO (after Member 1's Trip model is merged): also send the trip id here.
+          // Attach the destination to the trip we came from (null = saved without a trip).
+          trip: TRIP_ID ? Number(TRIP_ID) : null,
         }),
       });
       await loadSaved();
-      renderResults();             // flips this result's button to "Saved"
+      lastResults = [];            // the search results have done their job: clear them
+      renderResults();
       selectDestination(created);
     } catch (error) {
       showMessage(error.message);
@@ -223,30 +242,17 @@
   }
 
   // ---------------------------------------------------------------------------
-  // ITINERARY STOPS (created by Member 3, only displayed here)
+  // ITINERARY STOPS (Only displayed here)
   // ---------------------------------------------------------------------------
 
-  // Sample stops (Alimul's Tokyo itinerary, approximate coordinates) so the map can be
-  // demonstrated BEFORE Member 3's API exists. Open the page with ?demo=1 to see them.
-  const DEMO_STOPS = [
-    { title: 'Check-in at Hotel Gracery Shinjuku', day: 1, order: 1, latitude: 35.6957, longitude: 139.7010, start_time: '15:00', category: 'Accommodations' },
-    { title: 'Omoide Yokocho Yakitori Dinner', day: 1, order: 2, latitude: 35.6930, longitude: 139.6996, start_time: '18:30', category: 'Food' },
-    { title: 'Tokyo Metropolitan Observation Deck', day: 1, order: 3, latitude: 35.6896, longitude: 139.6921, start_time: '20:30', category: 'Sightseeing' },
-    { title: 'Senso-ji Temple Morning Visit', day: 2, order: 1, latitude: 35.7148, longitude: 139.7967, start_time: '09:00', category: 'Sightseeing' },
-    { title: 'Unagi Eel Lunch in Asakusa', day: 2, order: 2, latitude: 35.7125, longitude: 139.7955, start_time: '12:30', category: 'Food' },
-    { title: 'Akihabara Electric Town', day: 2, order: 3, latitude: 35.6984, longitude: 139.7731, start_time: '14:30', category: 'Activities' },
-  ];
-
+  // loadStops(): asks Mariam's API for the trip's itinerary stops and hands them
+  // to the map (map.js draws the numbered markers and the dashed route lines).
   async function loadStops() {
+    // views.py leaves STOPS_URL empty when there is no trip or no itinerary API yet.
+    if (!STOPS_URL) return;
     try {
-      let stops = [];
-      if (STOPS_URL) {
-        const data = await api(STOPS_URL);
-        stops = Array.isArray(data) ? data : data.results;
-      } else if (new URLSearchParams(window.location.search).get('demo') === '1') {
-        stops = DEMO_STOPS;
-      }
-      TripMap.setStops(stops);
+      const data = await api(STOPS_URL);
+      TripMap.setStops(Array.isArray(data) ? data : data.results);
     } catch (error) {
       showMessage('Could not load itinerary stops: ' + error.message);
     }
@@ -256,8 +262,19 @@
   // START-UP: runs once when the page opens
   // ---------------------------------------------------------------------------
   TripMap.init();
+  HotelPanel.init(); // load the user's saved hotels and draw their markers (hotels.js)
   loadStops();
   loadSaved()
-    .then(() => { if (saved.length > 0) selectDestination(saved[0]); }) // newest first
+    .then(() => {
+      if (saved.length > 0) {
+        selectDestination(saved[0]); // newest first
+        // Opened from a trip: also show hotels around its saved destination straight away.
+        if (TRIP_ID) HotelPanel.load(saved[0]);
+      } else if (TRIP_ID && input.value.trim().length >= 2) {
+        // Opened from a trip with nothing saved yet: search the trip's destination
+        // for the user (the box is pre-filled by search.html), so no click is needed.
+        runSearch();
+      }
+    })
     .catch((error) => showMessage(error.message));
 })();

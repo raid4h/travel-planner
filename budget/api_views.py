@@ -7,7 +7,7 @@ from rest_framework.views import APIView
 
 from trips.models import Trip
 
-from .models import Expense
+from .models import AIBudgetProposal, Expense
 from .serializers import ExpenseSerializer, TripBudgetUpdateSerializer
 from .services import (
     AIBudgetError,
@@ -110,7 +110,7 @@ class TripAIBudgetProposeAPIView(APIView):
                 {"detail": str(exc)},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
-        return Response(proposal)
+        return Response(proposal, status=status.HTTP_201_CREATED)
 
 
 class TripAIBudgetApplyAPIView(APIView):
@@ -122,17 +122,30 @@ class TripAIBudgetApplyAPIView(APIView):
         apply_expenses_flag = bool(request.data.get("apply_expenses", False))
         replace_existing_ai = bool(request.data.get("replace_existing_ai", True))
 
-        rec_budget = (
-            request.data.get("recommended_total_budget") if apply_budget_flag else None
-        )
-        proposed_items = (
-            request.data.get("proposed_expenses") if apply_expenses_flag else None
-        )
+        proposal_id = request.data.get("proposal_id")
+        if proposal_id is not None:
+            proposal_obj = get_object_or_404(
+                AIBudgetProposal, pk=proposal_id, trip=trip
+            )
+        else:
+            proposal_obj = trip.ai_budget_proposals.first()
+
+        if proposal_obj is None:
+            return Response(
+                {
+                    "detail": (
+                        "No saved AI budget proposal found for this trip. "
+                        "Generate a proposal first."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         created = apply_ai_proposal(
             trip,
-            recommended_budget=rec_budget,
-            proposed_expenses=proposed_items,
+            proposal=proposal_obj,
+            apply_budget=apply_budget_flag,
+            apply_expenses=apply_expenses_flag,
             replace_existing_ai=replace_existing_ai,
         )
         trip.refresh_from_db()
@@ -140,6 +153,7 @@ class TripAIBudgetApplyAPIView(APIView):
         expenses = ExpenseSerializer(trip.expenses.all(), many=True).data
         return Response(
             {
+                "proposal_id": proposal_obj.id,
                 "applied_expenses_count": len(created),
                 "summary": _serialize_summary(summary),
                 "expenses": expenses,

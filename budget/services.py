@@ -8,8 +8,9 @@ import requests
 from django.db import transaction
 from django.db.models import Count, Sum
 from django.db.models.functions import Coalesce
+from django.utils import timezone
 
-from .models import Expense
+from .models import AIBudgetProposal, Expense
 
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_API_URL_TEMPLATE = (
@@ -77,8 +78,15 @@ key_rotator = GeminiKeyRotator()
 
 
 def _to_decimal(value, default="0.00"):
+    if value is None or isinstance(value, bool):
+        return Decimal(default)
+    raw = str(value).strip()
+    if isinstance(value, str):
+        cleaned = re.sub(r"[^\d.\-]", "", raw.replace(",", ""))
+        if cleaned:
+            raw = cleaned
     try:
-        return Decimal(str(value)).quantize(Decimal("0.01"))
+        return Decimal(raw).quantize(Decimal("0.01"))
     except (InvalidOperation, TypeError, ValueError):
         return Decimal(default)
 
@@ -157,19 +165,26 @@ def set_trip_budget(trip, amount):
 
 
 def _build_budget_prompt(trip):
+    location_str = ", ".join(
+        part.strip()
+        for part in (trip.destination, trip.country)
+        if part and part.strip()
+    )
     interests_str = ", ".join(trip.interests) if trip.interests else "general sightseeing"
     existing_budget_hint = (
         f"The traveler currently has a target budget of {trip.budget} {trip.currency}."
         if trip.budget and trip.budget > 0
-        else "The traveler has not set a target budget yet; propose a realistic overall budget."
+        else "The traveler has not set a target budget yet; estimate a realistic budget from the itemized costs."
     )
     notes_hint = f"Additional traveler notes: {trip.notes}" if trip.notes else ""
+    category_codes = "|".join(code for code, _ in Expense.Category.choices)
+    category_list = ", ".join(code for code, _ in Expense.Category.choices)
 
-    return f"""You are a travel cost estimation specialist. Propose realistic trip pricing and an itemized expense plan.
+    return f"""You are a travel cost estimation specialist. Estimate realistic itemized trip expenses tailored to the trip details below.
 
 Trip details:
 - Title: {trip.title}
-- Destination: {trip.destination}, {trip.country}
+- Destination: {location_str}
 - Dates: {trip.start_date} to {trip.end_date} ({trip.duration_days} days)
 - Travelers: {trip.travelers} person(s)
 - Travel Style: {trip.get_travel_style_display()} ({trip.travel_style})
@@ -178,33 +193,30 @@ Trip details:
 - {existing_budget_hint}
 {notes_hint}
 
-Return ONLY valid JSON with this exact schema:
+Return ONLY valid JSON matching this schema (replace angle-bracket placeholders with realistic values):
 {{
-  "recommended_total_budget": 2500.00,
-  "summary": "Brief 1-2 sentence overview of the pricing rationale.",
+  "summary": "<brief overview of the pricing rationale>",
   "categories": [
-    {{"category": "accommodation", "estimated_amount": 900.00, "rationale": "Short note"}},
-    {{"category": "food", "estimated_amount": 500.00, "rationale": "Short note"}},
-    {{"category": "transport", "estimated_amount": 600.00, "rationale": "Short note"}},
-    {{"category": "activities", "estimated_amount": 300.00, "rationale": "Short note"}},
-    {{"category": "shopping", "estimated_amount": 120.00, "rationale": "Short note"}},
-    {{"category": "other", "estimated_amount": 80.00, "rationale": "Short note"}}
+    {{
+      "category": "{category_codes}",
+      "rationale": "<short note explaining local pricing for this category>"
+    }}
   ],
   "proposed_expenses": [
     {{
-      "title": "Specific realistic expense item name",
-      "category": "accommodation|food|transport|activities|shopping|other",
-      "amount": 900.00,
-      "notes": "Brief explanation of unit cost / nights / travelers"
+      "title": "<specific realistic expense item name>",
+      "category": "{category_codes}",
+      "amount": <positive_number>,
+      "notes": "<unit cost breakdown by nights, days, or travelers>"
     }}
   ]
 }}
 
 Rules:
-1. All monetary numbers must be in {trip.currency} and greater than 0 where applicable.
-2. Provide 6 to 10 realistic proposed_expenses covering the trip's key costs.
-3. The sum of proposed_expenses amounts should equal recommended_total_budget.
-4. Category values MUST strictly be one of: food, transport, accommodation, activities, shopping, other.
+1. Estimate every expense amount dynamically in {trip.currency} based on destination cost of living, trip duration, traveler count, travel style, and interests.
+2. Every item in proposed_expenses must have a positive numeric amount.
+3. Category values MUST strictly be one of: {category_list}.
+4. Include as many realistic proposed_expenses as needed to cover the trip's key costs without using placeholder names.
 """
 
 
@@ -234,6 +246,8 @@ def _normalize_ai_proposal(data, currency):
 
     valid_categories = dict(Expense.Category.choices)
     normalized_expenses = []
+    category_totals = {}
+
     for item in data.get("proposed_expenses") or []:
         if not isinstance(item, dict):
             continue
@@ -244,6 +258,7 @@ def _normalize_ai_proposal(data, currency):
         amount = _to_decimal(item.get("amount"), default="0.00")
         if not title or amount <= Decimal("0.00"):
             continue
+        category_totals[cat] = category_totals.get(cat, Decimal("0.00")) + amount
         normalized_expenses.append(
             {
                 "title": title,
@@ -257,44 +272,70 @@ def _normalize_ai_proposal(data, currency):
     if not normalized_expenses:
         raise AIBudgetError("AI did not return valid proposed expense items.")
 
-    normalized_categories = []
-    seen_cats = set()
+    category_rationales = {}
     for cat_item in data.get("categories") or []:
         if not isinstance(cat_item, dict):
             continue
         cat = str(cat_item.get("category") or "").strip().lower()
-        if cat not in valid_categories or cat in seen_cats:
+        if cat in valid_categories and cat not in category_rationales:
+            category_rationales[cat] = str(cat_item.get("rationale") or "").strip()[:300]
+
+    normalized_categories = []
+    for cat_code, cat_label in Expense.Category.choices:
+        cat_sum = category_totals.get(cat_code, Decimal("0.00"))
+        if cat_sum <= Decimal("0.00"):
             continue
-        seen_cats.add(cat)
-        est = _to_decimal(cat_item.get("estimated_amount"), default="0.00")
         normalized_categories.append(
             {
-                "category": cat,
-                "label": valid_categories[cat],
-                "estimated_amount": str(max(est, Decimal("0.00"))),
-                "rationale": str(cat_item.get("rationale") or "").strip()[:300],
+                "category": cat_code,
+                "label": cat_label,
+                "estimated_amount": str(cat_sum),
+                "rationale": category_rationales.get(cat_code, ""),
             }
         )
 
-    expenses_sum = sum((_to_decimal(x["amount"]) for x in normalized_expenses), Decimal("0.00"))
-    rec_total = _to_decimal(data.get("recommended_total_budget"), default="0.00")
-    if rec_total <= Decimal("0.00"):
-        rec_total = expenses_sum
+    expenses_sum = sum(category_totals.values(), Decimal("0.00"))
 
     return {
         "currency": currency,
-        "recommended_total_budget": str(rec_total),
+        "recommended_total_budget": str(expenses_sum),
         "proposed_items_total": str(expenses_sum),
-        "summary": str(data.get("summary") or "AI-estimated budget based on your trip details.").strip(),
+        "summary": str(
+            data.get("summary") or "AI-estimated budget based on your trip details."
+        ).strip(),
         "categories": normalized_categories,
         "proposed_expenses": normalized_expenses,
     }
 
 
+def serialize_ai_proposal(proposal_obj):
+    """Serializes an AIBudgetProposal model instance into a JSON-ready dict."""
+    return {
+        "id": proposal_obj.id,
+        "currency": proposal_obj.currency,
+        "recommended_total_budget": str(proposal_obj.recommended_total_budget),
+        "proposed_items_total": str(proposal_obj.proposed_items_total),
+        "summary": proposal_obj.summary,
+        "categories": proposal_obj.categories,
+        "proposed_expenses": proposal_obj.proposed_expenses,
+        "is_applied": proposal_obj.is_applied,
+        "created_at": proposal_obj.created_at.isoformat(),
+    }
+
+
+def get_unapplied_ai_proposal(trip):
+    """Returns the latest AI proposal for the trip if it has not yet been applied."""
+    latest = trip.ai_budget_proposals.first()
+    if latest and not latest.is_applied:
+        return serialize_ai_proposal(latest)
+    return None
+
+
 def propose_trip_budget_with_ai(trip):
     """
     Calls Google Gemini API using round-robin key rotation + automatic failover
-    to propose overall trip budget and itemized category pricing.
+    to propose itemized pricing, computes exact totals, and stores the proposal
+    in PostgreSQL.
     """
     ordered_keys = key_rotator.get_ordered_keys_for_request()
     if not ordered_keys:
@@ -331,7 +372,23 @@ def propose_trip_budget_with_ai(trip):
             try:
                 raw_json_text = _extract_gemini_text(resp.json())
                 parsed = json.loads(raw_json_text)
-                return _normalize_ai_proposal(parsed, trip.currency)
+                normalized = _normalize_ai_proposal(parsed, trip.currency)
+                if trip.pk:
+                    proposal_obj = AIBudgetProposal.objects.create(
+                        trip=trip,
+                        currency=normalized["currency"],
+                        recommended_total_budget=_to_decimal(
+                            normalized["recommended_total_budget"]
+                        ),
+                        proposed_items_total=_to_decimal(
+                            normalized["proposed_items_total"]
+                        ),
+                        summary=normalized["summary"],
+                        categories=normalized["categories"],
+                        proposed_expenses=normalized["proposed_expenses"],
+                    )
+                    return serialize_ai_proposal(proposal_obj)
+                return {**normalized, "id": None, "is_applied": False}
             except (ValueError, KeyError, AIBudgetError) as exc:
                 last_error = f"Failed to parse AI pricing response: {exc}"
                 continue
@@ -360,11 +417,20 @@ def propose_trip_budget_with_ai(trip):
 @transaction.atomic
 def apply_ai_proposal(
     trip,
+    proposal=None,
+    apply_budget=True,
+    apply_expenses=False,
     recommended_budget=None,
     proposed_expenses=None,
     replace_existing_ai=True,
 ):
     """Saves AI-proposed overall budget and/or itemized expenses to PostgreSQL."""
+    if proposal is not None:
+        if apply_budget:
+            recommended_budget = proposal.recommended_total_budget
+        if apply_expenses:
+            proposed_expenses = proposal.proposed_expenses
+
     if recommended_budget is not None:
         budget_dec = _to_decimal(recommended_budget, default="-1")
         if budget_dec >= Decimal("0.00"):
@@ -398,6 +464,11 @@ def apply_ai_proposal(
                     is_ai_generated=True,
                 )
             )
+
+    if proposal is not None:
+        proposal.is_applied = True
+        proposal.applied_at = timezone.now()
+        proposal.save(update_fields=["is_applied", "applied_at"])
 
     return created_expenses
 

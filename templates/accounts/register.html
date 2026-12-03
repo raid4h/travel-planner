@@ -8,6 +8,8 @@ Contains:
   - Fields: Full Name, Email Address, Password, Confirm Password
   - Error messages shown under each field (and a general error box)
   - Link to the login page for people who already have an account
+  - The form is marked data-once, so common.js disables the button
+    after the first click (no double sign-ups)
 Used by: accounts.views.RegisterView  (form = accounts.forms.RegisterForm)
 =====================================================================
 {% endcomment %}
@@ -23,7 +25,7 @@ Used by: accounts.views.RegisterView  (form = accounts.forms.RegisterForm)
     </div>
 
     <div class="card p-6 sm:p-8">
-      <form method="post" novalidate class="space-y-5">
+      <form method="post" novalidate data-once class="space-y-5">
         {% csrf_token %}
 
         {% if form.non_field_errors %}
@@ -45,7 +47,7 @@ Used by: accounts.views.RegisterView  (form = accounts.forms.RegisterForm)
           </div>
         {% endfor %}
 
-        <button type="submit" class="btn btn-primary w-full">Create account</button>
+        <button type="submit" data-busy-text="Creating account…" class="btn btn-primary w-full">Create account</button>
       </form>
     </div>
 

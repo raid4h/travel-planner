@@ -20,11 +20,17 @@
 const TripMap = (function () {
   const { el } = DestUtils;
 
-  // One colour per itinerary day (Day 1 = blue, Day 2 = purple ...). Repeats after 5 days.
-  const DAY_COLORS = ['#2563EB', '#7C3AED', '#0D9488', '#D97706', '#DB2777'];
+  // One colour per itinerary day (Day 1 = red, Day 2 = green ...). Repeats after 5 days.
+  // Deliberately NOT blue or purple: blue is used for saved destinations and purple for
+  // hotels, so itinerary stops are easy to tell apart on the map.
+  const DAY_COLORS = ['#DC2626', '#16A34A', '#EA580C', '#DB2777', '#78350F'];
 
   let map;                  // the Leaflet map object
   let savedLayer;           // a "layer group" = a box holding all the saved-destination pins
+  let hotelsLayer;          // a layer group holding the hotel markers
+  let hotelMarkers = {};    // hotel id -> its marker, so the list can open the right popup
+  let savedHotelsLayer;     // a layer group holding the amber markers of SAVED hotels
+  let savedHotelMarkers = {};
   let stopsLayer;           // a layer group holding itinerary markers and route lines
   let previewMarker = null; // temporary marker for the search result being looked at
   let allStops = [];        // every itinerary stop we were given
@@ -54,6 +60,30 @@ const TripMap = (function () {
             'class="rounded-full border-2 border-white bg-amber-500 shadow-md"></div>',
       iconSize: [18, 18],
       iconAnchor: [9, 9],
+    });
+  }
+
+  // Purple circle with an "H" for hotels.
+  function hotelIcon() {
+    return L.divIcon({
+      className: '',
+      html: '<div style="width:26px;height:26px" ' +
+            'class="flex items-center justify-center rounded-full border-2 border-white ' +
+            'bg-violet-600 text-xs font-bold text-white shadow-md">H</div>',
+      iconSize: [26, 26],
+      iconAnchor: [13, 13],
+    });
+  }
+
+  // Amber circle with a star for hotels the user has SAVED.
+  function savedHotelIcon() {
+    return L.divIcon({
+      className: '',
+      html: '<div style="width:26px;height:26px" ' +
+            'class="flex items-center justify-center rounded-full border-2 border-white ' +
+            'bg-amber-500 text-sm font-bold text-white shadow-md">&#9733;</div>',
+      iconSize: [26, 26],
+      iconAnchor: [13, 13],
     });
   }
 
@@ -171,6 +201,8 @@ const TripMap = (function () {
 
     savedLayer = L.layerGroup().addTo(map);
     stopsLayer = L.layerGroup().addTo(map);
+    hotelsLayer = L.layerGroup().addTo(map);
+    savedHotelsLayer = L.layerGroup().addTo(map);
 
     // The two checkboxes above the map switch each group on and off.
     document.getElementById('toggle-saved').addEventListener('change',
@@ -220,5 +252,53 @@ const TripMap = (function () {
     renderStops(true);
   }
 
-  return { init, setSavedDestinations, showPreview, clearPreview, flyTo, setStops };
+  // setHotels(): draws one "H" marker per hotel.
+  //   buildPopup(hotel) -> a function (from hotels.js) that makes the popup's content
+  //   fitToView         -> true = zoom the map so every hotel is visible
+  //   onClick(id)       -> a function called when a marker is clicked (hotels.js highlights the list row)
+  function setHotels(hotels, buildPopup, fitToView, onClick) {
+    clearHotels();
+    hotels.forEach((hotel) => {
+      hotelMarkers[hotel.id] = L.marker([hotel.latitude, hotel.longitude],
+        { icon: hotelIcon(), title: hotel.name })
+        .bindPopup(buildPopup(hotel))
+        .on('click', () => { if (onClick) onClick(hotel.id); })
+        .addTo(hotelsLayer);
+    });
+    if (fitToView && hotels.length > 0) {
+      // Zoom so every hotel is visible (but not closer than street level).
+      map.fitBounds(hotels.map((h) => [h.latitude, h.longitude]),
+        { padding: [40, 40], maxZoom: 14 });
+    }
+  }
+
+  function clearHotels() {
+    hotelsLayer.clearLayers();
+    hotelMarkers = {};
+  }
+
+  // setSavedHotels(): draws an amber star marker for every SAVED hotel.
+  // onClick(id) is called when a marker is clicked (hotels.js highlights the list row).
+  function setSavedHotels(hotels, buildPopup, onClick) {
+    savedHotelsLayer.clearLayers();
+    savedHotelMarkers = {};
+    hotels.forEach((hotel) => {
+      savedHotelMarkers[hotel.id] = L.marker([hotel.latitude, hotel.longitude],
+        { icon: savedHotelIcon(), title: hotel.name, zIndexOffset: 1000 }) // drawn on top
+        .bindPopup(buildPopup(hotel))
+        .on('click', () => { if (onClick) onClick(hotel.id); })
+        .addTo(savedHotelsLayer);
+    });
+  }
+
+  // focusHotel(): move the map to one hotel and open its popup (used by the lists).
+  function focusHotel(id) {
+    const marker = hotelMarkers[id] || savedHotelMarkers[id];
+    if (!marker) return;
+    map.flyTo(marker.getLatLng(), Math.max(map.getZoom(), 15));
+    marker.openPopup();
+  }
+
+  return { init, setSavedDestinations, showPreview, clearPreview, flyTo, setStops,
+           setHotels, clearHotels, setSavedHotels, focusHotel };
 })();
