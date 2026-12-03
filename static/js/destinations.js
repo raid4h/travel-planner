@@ -242,30 +242,17 @@
   }
 
   // ---------------------------------------------------------------------------
-  // ITINERARY STOPS (created by Member 3, only displayed here)
+  // ITINERARY STOPS (Only displayed here)
   // ---------------------------------------------------------------------------
 
-  // Sample stops (Alimul's Tokyo itinerary, approximate coordinates) so the map can be
-  // demonstrated BEFORE Member 3's API exists. Open the page with ?demo=1 to see them.
-  const DEMO_STOPS = [
-    { title: 'Check-in at Hotel Gracery Shinjuku', day: 1, order: 1, latitude: 35.6957, longitude: 139.7010, start_time: '15:00', category: 'Accommodations' },
-    { title: 'Omoide Yokocho Yakitori Dinner', day: 1, order: 2, latitude: 35.6930, longitude: 139.6996, start_time: '18:30', category: 'Food' },
-    { title: 'Tokyo Metropolitan Observation Deck', day: 1, order: 3, latitude: 35.6896, longitude: 139.6921, start_time: '20:30', category: 'Sightseeing' },
-    { title: 'Senso-ji Temple Morning Visit', day: 2, order: 1, latitude: 35.7148, longitude: 139.7967, start_time: '09:00', category: 'Sightseeing' },
-    { title: 'Unagi Eel Lunch in Asakusa', day: 2, order: 2, latitude: 35.7125, longitude: 139.7955, start_time: '12:30', category: 'Food' },
-    { title: 'Akihabara Electric Town', day: 2, order: 3, latitude: 35.6984, longitude: 139.7731, start_time: '14:30', category: 'Activities' },
-  ];
-
+  // loadStops(): asks Mariam's API for the trip's itinerary stops and hands them
+  // to the map (map.js draws the numbered markers and the dashed route lines).
   async function loadStops() {
+    // views.py leaves STOPS_URL empty when there is no trip or no itinerary API yet.
+    if (!STOPS_URL) return;
     try {
-      let stops = [];
-      if (STOPS_URL) {
-        const data = await api(STOPS_URL);
-        stops = Array.isArray(data) ? data : data.results;
-      } else if (new URLSearchParams(window.location.search).get('demo') === '1') {
-        stops = DEMO_STOPS;
-      }
-      TripMap.setStops(stops);
+      const data = await api(STOPS_URL);
+      TripMap.setStops(Array.isArray(data) ? data : data.results);
     } catch (error) {
       showMessage('Could not load itinerary stops: ' + error.message);
     }
