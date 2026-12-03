@@ -6,8 +6,11 @@ File: templates/trips/trip_form.html
 Purpose: The "New trip" and "Edit trip" page (same form for both).
          URLs: /trips/new/ and /trips/<id>/edit/
 Contains:
-  - "Fill with AI" box (new trips only): type one sentence, the AI
-    fills the form below (static/js/trip_ai.js, trips/ai_views.py)
+  - AI box (new AND edit pages). New trip: type one sentence and the AI
+    fills the form below. When the form already has a trip (or on the
+    edit page): type a change, e.g. "make it luxury and add 2 days", and
+    the AI updates the form. Nothing is saved until you press the save
+    button. (static/js/trip_ai.js, trips/ai_views.py, trips/ai.py)
   - Section 1 "Trip basics": title, destination, country
   - Section 2 "Dates and travelers": start/end date, travelers, style
   - Section 3 "Interests": comma-separated tags (static/js/common.js
@@ -34,25 +37,26 @@ Used by: trips.views.TripCreateView and trips.views.TripUpdateView
       {% if is_edit %}Update the details below and save your changes.{% else %}Tell us the basics. You can change everything later.{% endif %}
     </p>
 
-    {% if not is_edit %}
-    <!-- Fill with AI (new trips only). Kept outside the form so it never submits it. -->
+    <!-- AI box: creates a trip from a sentence, or refines the trip that is in the form.
+         Kept outside the form so it never submits it. -->
     <section class="card mt-6 border-brand-200 bg-brand-50 p-6"
              data-ai-fill data-url="{% url 'trips:ai_fill' %}">
-      <h2 class="font-semibold text-slate-900">&#10024; Describe your trip in one line</h2>
-      <p class="mt-1 text-sm text-slate-600">
-        For example: <em>5 days in Tokyo in March, 2 people, luxury, love food</em>.
-        The AI fills in the form below. You can change anything before saving.
-      </p>
+      <h2 class="font-semibold text-slate-900">&#10024;
+        <span data-fill-text="Describe your trip in one line"
+              data-refine-text="Refine with AI">{% if is_edit %}Refine with AI{% else %}Describe your trip in one line{% endif %}</span>
+      </h2>
+      <p class="mt-1 text-sm text-slate-600"
+         data-fill-text="For example: 5 days in Tokyo in March, 2 people, luxury, love food. The AI fills in the form below. You can change anything before saving."
+         data-refine-text="Tell the AI what to change, for example: make it luxury and add 2 days. It updates the form below. Nothing is saved until you press the save button.">{% if is_edit %}Tell the AI what to change, for example: make it luxury and add 2 days. It updates the form below. Nothing is saved until you press the save button.{% else %}For example: 5 days in Tokyo in March, 2 people, luxury, love food. The AI fills in the form below. You can change anything before saving.{% endif %}</p>
       <textarea data-ai-text rows="2" maxlength="500" class="form-input mt-4"
                 placeholder="Where, when, how many people, what you like&hellip;"></textarea>
       <div class="mt-3 flex flex-wrap items-center gap-3">
-        <button type="button" data-ai-button class="btn btn-primary">Fill with AI</button>
+        <button type="button" data-ai-button class="btn btn-primary">{% if is_edit %}Refine with AI{% else %}Fill with AI{% endif %}</button>
         <span class="text-xs text-slate-500">Tip: Ctrl + Enter also works.</span>
       </div>
       <p data-ai-ok hidden role="status" class="mt-3 text-sm text-emerald-700"></p>
       <p data-ai-error hidden role="alert" class="mt-3 text-sm text-red-700"></p>
     </section>
-    {% endif %}
 
     <form method="post" novalidate class="mt-6 space-y-6">
       {% csrf_token %}
@@ -121,5 +125,5 @@ Used by: trips.views.TripCreateView and trips.views.TripUpdateView
 
 {% block extra_js %}
 {{ block.super }}
-{% if not is_edit %}<script src="{% static 'js/trip_ai.js' %}" defer></script>{% endif %}
+<script src="{% static 'js/trip_ai.js' %}" defer></script>
 {% endblock %}
