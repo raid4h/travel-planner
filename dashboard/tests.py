@@ -278,6 +278,40 @@ class DashboardTests(TestCase):
         )
         self.assertEqual(bad_filter_resp.status_code, 404)
 
+    def test_dashboard_trip_cards_cross_links_and_completed_section(self):
+        today = timezone.localdate()
+        done_trip = Trip.objects.create(
+            owner=self.user,
+            title="Finished Hanoi Trip",
+            destination="Hanoi",
+            country="Vietnam",
+            start_date=today - timedelta(days=20),
+            end_date=today - timedelta(days=15),
+            travelers=1,
+            budget=Decimal("800.00"),
+            currency="USD",
+        )
+
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse("dashboard:home"))
+        self.assertEqual(resp.status_code, 200)
+
+        # Completed trips are shown even though ongoing + upcoming trips exist
+        self.assertContains(resp, "Completed Trips")
+        self.assertContains(resp, "Finished Hanoi Trip")
+
+        # Every card links to Trip Details, AI Itinerary, Destinations (?trip=) and Budget
+        for trip in (self.ongoing_trip, self.upcoming_trip, done_trip):
+            self.assertContains(resp, reverse("trips:detail", kwargs={"pk": trip.id}))
+            self.assertContains(resp, f"{reverse('destination-page')}?trip={trip.id}")
+            self.assertContains(
+                resp, reverse("budget:expense_list", kwargs={"trip_id": trip.id})
+            )
+        self.assertContains(resp, reverse("itinerary:planner"))
+        self.assertContains(resp, "Trip Details")
+        self.assertContains(resp, "Destinations")
+
+
 
 
 
