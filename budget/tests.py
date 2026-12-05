@@ -357,5 +357,71 @@ class BudgetAndExpenseTests(TestCase):
         )
         self.assertNotContains(after_resp, 'id="saved-ai-proposal-data"')
 
+    def test_all_trips_budget_overview_page_and_filters(self):
+        today = timezone.localdate()
+        bdt_trip = Trip.objects.create(
+            owner=self.user,
+            title="Cox's Bazar Weekend",
+            destination="Cox's Bazar",
+            country="Bangladesh",
+            start_date=today + timedelta(days=15),
+            end_date=today + timedelta(days=18),
+            travelers=2,
+            budget=Decimal("24400.00"),
+            currency="BDT",
+        )
+        archived_trip = Trip.objects.create(
+            owner=self.user,
+            title="Old Sylhet Trip",
+            destination="Sylhet",
+            country="Bangladesh",
+            start_date=today - timedelta(days=40),
+            end_date=today - timedelta(days=37),
+            travelers=1,
+            budget=Decimal("5000.00"),
+            currency="BDT",
+            is_archived=True,
+        )
+        Trip.objects.create(
+            owner=self.other_user,
+            title="Private Stranger Trip",
+            destination="Rome",
+            country="Italy",
+            start_date=today + timedelta(days=5),
+            end_date=today + timedelta(days=9),
+            travelers=1,
+            budget=Decimal("900.00"),
+            currency="USD",
+        )
+        AIBudgetProposal.objects.create(
+            trip=self.trip,
+            currency="USD",
+            recommended_total_budget=Decimal("2200.00"),
+            proposed_items_total=Decimal("2200.00"),
+            summary="Pending proposal",
+            categories=[],
+            proposed_expenses=[],
+            is_applied=False,
+        )
+
+        self.client.force_login(self.user)
+        with patch("destinations.services.currency.usd_to", return_value=122.0):
+            resp = self.client.get(reverse("budget:index"))
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, "Manage Trips &amp; Budgets")
+            self.assertContains(resp, "Tokyo Autumn Adventure")
+            self.assertContains(resp, "Cox&#x27;s Bazar Weekend")
+            self.assertContains(resp, "AI Proposal Saved")
+            # 3000 USD + (24400 BDT / 122 = 200 USD) = 3200.00 USD
+            self.assertContains(resp, "USD 3200.00")
+            self.assertNotContains(resp, "Old Sylhet Trip")
+            self.assertNotContains(resp, "Private Stranger Trip")
+
+            archived_resp = self.client.get(reverse("budget:index") + "?status=archived")
+            self.assertEqual(archived_resp.status_code, 200)
+            self.assertContains(archived_resp, archived_trip.title)
+            self.assertNotContains(archived_resp, bdt_trip.title)
+
+
 
 

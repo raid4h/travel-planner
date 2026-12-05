@@ -8,6 +8,8 @@
     <div class="mb-4 text-sm text-slate-500">
       <a href="{% url 'dashboard:home' %}" class="font-medium text-brand-600 hover:text-brand-700">Dashboard</a>
       <span>/</span>
+      <a href="{% url 'budget:index' %}" class="font-medium text-brand-600 hover:text-brand-700">All Budgets</a>
+      <span>/</span>
       <a href="{% url 'budget:expense_list' trip_id=trip.id %}" class="font-medium text-brand-600 hover:text-brand-700">{{ trip.title }}</a>
       <span>/</span>
       <span class="text-slate-700">{% if is_edit %}Edit Expense{% else %}Add Expense{% endif %}</span>

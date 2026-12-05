@@ -19,6 +19,8 @@ class DashboardStatsAPIView(APIView):
         return Response(
             {
                 "stats": {
+                    "base_currency": stats["base_currency"],
+                    "has_non_usd": stats["has_non_usd"],
                     "total_trips": stats["total_trips"],
                     "ongoing_count": stats["ongoing_count"],
                     "upcoming_count": stats["upcoming_count"],

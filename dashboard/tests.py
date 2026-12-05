@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -213,6 +214,52 @@ class DashboardTests(TestCase):
         self.assertContains(resp, "Kyoto, Japan — Current Kyoto Trip")
         self.assertContains(resp, "Bali, Indonesia — Upcoming Bali Escape")
         self.assertNotContains(resp, "Secret Island")
+
+    def test_dashboard_multi_currency_conversion_in_kpis_and_charts(self):
+        today = timezone.localdate()
+        bdt_trip = Trip.objects.create(
+            owner=self.user,
+            title="Chittagong Tour",
+            destination="Chittagong",
+            country="Bangladesh",
+            start_date=today + timedelta(days=30),
+            end_date=today + timedelta(days=35),
+            travelers=2,
+            budget=Decimal("12200.00"),
+            currency="BDT",
+        )
+        Expense.objects.create(
+            trip=bdt_trip,
+            title="Seafood Lunch",
+            category=Expense.Category.FOOD,
+            amount=Decimal("6100.00"),
+        )
+
+        with patch("destinations.services.currency.usd_to", return_value=122.0):
+            overview = get_dashboard_overview(self.user)
+            stats = overview["stats"]
+            # 2000 USD + 1500 USD + (12200 BDT / 122 = 100 USD) = 3600.00 USD
+            self.assertTrue(stats["has_non_usd"])
+            self.assertEqual(stats["total_budget"], Decimal("3600.00"))
+            # 650 USD + (6100 BDT / 122 = 50 USD) = 700.00 USD
+            self.assertEqual(stats["total_spent"], Decimal("700.00"))
+            self.assertEqual(stats["total_remaining"], Decimal("2900.00"))
+
+            charts = get_dashboard_chart_data(self.user)
+            self.assertEqual(charts["trip_budget_chart"]["budgets"][-1], 100.0)
+            self.assertEqual(charts["trip_budget_chart"]["spent"][-1], 50.0)
+            # Food category: 50 USD (Kyoto) + 50 USD (Chittagong converted) = 100.0 USD
+            food_idx = charts["category_chart"]["labels"].index("Food")
+            self.assertEqual(charts["category_chart"]["values"][food_idx], 100.0)
+
+        # Offline fallback: if usd_to raises an error, fallback rates still succeed cleanly
+        with patch(
+            "destinations.services.currency.usd_to",
+            side_effect=RuntimeError("Offline"),
+        ):
+            fallback_overview = get_dashboard_overview(self.user)
+            self.assertEqual(fallback_overview["stats"]["total_budget"], Decimal("3600.00"))
+
 
 
 

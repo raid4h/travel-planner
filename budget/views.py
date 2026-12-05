@@ -11,6 +11,7 @@ from trips.models import Trip
 from .forms import ExpenseForm, SetBudgetForm
 from .models import Expense
 from .services import (
+    get_all_trips_budget_overview,
     get_trip_budget_summary,
     get_unapplied_ai_proposal,
     set_trip_budget,
@@ -30,25 +31,20 @@ def _require_authenticated_or_redirect(request):
 
 
 def budget_index(request):
-    """Redirects to the user's first active trip budget page, or renders an empty state."""
+    """Renders an overview of budgets and spending across all of the user's trips."""
     auth_redirect = _require_authenticated_or_redirect(request)
     if auth_redirect:
         return auth_redirect
 
-    first_trip = (
-        Trip.objects.filter(owner=request.user, is_archived=False)
-        .order_by("start_date")
-        .first()
-    )
-    if first_trip:
-        return redirect("budget:expense_list", trip_id=first_trip.id)
+    status_filter = request.GET.get("status", "all").strip().lower()
+    overview = get_all_trips_budget_overview(request.user, status_filter=status_filter)
 
     return render(
         request,
-        "budget/expense_list.html",
+        "budget/budget_overview.html",
         {
-            "trip": None,
-            "user_trips": [],
+            "overview": overview,
+            "stats": overview["stats"],
         },
     )
 

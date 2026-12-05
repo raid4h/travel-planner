@@ -53,24 +53,26 @@
     </div>
 
     <div class="card p-5">
-      <p class="stat-label">Total Planned Budget</p>
-      <p class="mt-2 text-2xl font-bold text-slate-900">${{ stats.total_budget }}</p>
-      <p class="mt-1 text-xs text-slate-500">Across {{ stats.total_trips }} non-archived trip{{ stats.total_trips|pluralize }}</p>
+      <p class="stat-label">Total Planned Budget (USD)</p>
+      <p class="mt-2 text-2xl font-bold text-slate-900">USD {{ stats.total_budget }}</p>
+      <p class="mt-1 text-xs text-slate-500">
+        {% if stats.has_non_usd %}Converted across {{ overview.currencies|join:", " }}{% else %}Across {{ stats.total_trips }} non-archived trip{{ stats.total_trips|pluralize }}{% endif %}
+      </p>
     </div>
 
     <div class="card p-5">
-      <p class="stat-label">Total Spent</p>
-      <p class="mt-2 text-2xl font-bold text-brand-600">${{ stats.total_spent }}</p>
-      <p class="mt-1 text-xs text-slate-500">Database-aggregated expenses</p>
+      <p class="stat-label">Total Spent (USD)</p>
+      <p class="mt-2 text-2xl font-bold text-brand-600">USD {{ stats.total_spent }}</p>
+      <p class="mt-1 text-xs text-slate-500">{% if stats.has_non_usd %}Normalized to USD{% else %}Database-aggregated expenses{% endif %}</p>
     </div>
 
     <div class="card p-5">
-      <p class="stat-label">Remaining Budget</p>
+      <p class="stat-label">Remaining Budget (USD)</p>
       {% if stats.is_over_budget %}
-      <p class="mt-2 text-2xl font-bold text-red-600">-${{ stats.total_remaining_abs }}</p>
+      <p class="mt-2 text-2xl font-bold text-red-600">-USD {{ stats.total_remaining_abs }}</p>
       <p class="mt-1 text-xs text-red-500">Over overall planned budget</p>
       {% else %}
-      <p class="mt-2 text-2xl font-bold text-emerald-600">${{ stats.total_remaining }}</p>
+      <p class="mt-2 text-2xl font-bold text-emerald-600">USD {{ stats.total_remaining }}</p>
       <p class="mt-1 text-xs text-slate-500">Available across trips</p>
       {% endif %}
     </div>
@@ -82,7 +84,7 @@
     <div class="card p-6">
       <div class="mb-4">
         <h2 class="text-base font-bold text-slate-900">Budget vs. Actual Spending</h2>
-        <p class="text-xs text-slate-500">Comparison per trip</p>
+        <p class="text-xs text-slate-500">Comparison per trip (converted to USD)</p>
       </div>
       <div class="relative h-64 overflow-hidden">
         <canvas id="tripBudgetBarChart"></canvas>
@@ -97,7 +99,7 @@
       <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-base font-bold text-slate-900">Expenses by Category</h2>
-          <p class="text-xs text-slate-500">Breakdown across food, transport, stays &amp; more</p>
+          <p class="text-xs text-slate-500">Breakdown across food, transport, stays &amp; more (USD)</p>
         </div>
 
         {% if overview.all_trips %}
@@ -162,7 +164,9 @@
         </div>
 
         <div class="mt-5 flex items-center justify-between border-t border-gray-100 pt-3 text-xs">
-          <span class="text-gray-500">Budget: <strong>{{ item.currency }} {{ item.budget }}</strong></span>
+          <span class="text-gray-500">
+            Budget: <strong>{{ item.currency }} {{ item.budget }}</strong>{% if item.currency != "USD" %} <span class="text-gray-400">(&approx; USD {{ item.budget_usd }})</span>{% endif %}
+          </span>
           <a href="{% url 'budget:expense_list' trip_id=item.id %}" class="font-semibold text-blue-600 hover:text-blue-700">
             Manage Budget &rarr;
           </a>
@@ -217,7 +221,9 @@
           </div>
 
           <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
-            <span class="text-slate-500">Total: <strong>{{ item.currency }} {{ item.budget }}</strong></span>
+            <span class="text-slate-500">
+              Total: <strong>{{ item.currency }} {{ item.budget }}</strong>{% if item.currency != "USD" %} <span class="text-slate-400">(&approx; USD {{ item.budget_usd }})</span>{% endif %}
+            </span>
             <a href="{% url 'budget:expense_list' trip_id=item.id %}" class="font-semibold text-brand-600 hover:text-brand-700">
               Budget &amp; AI Pricing &rarr;
             </a>

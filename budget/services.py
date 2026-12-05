@@ -26,6 +26,37 @@ CATEGORY_COLORS = {
     Expense.Category.OTHER: "#6b7280",
 }
 
+# Offline fallback rates (units per 1 USD) used only if the live exchange-rate API is unreachable
+FALLBACK_USD_RATES = {
+    "USD": Decimal("1.0"),
+    "EUR": Decimal("0.92"),
+    "GBP": Decimal("0.79"),
+    "BDT": Decimal("122.0"),
+    "INR": Decimal("84.5"),
+    "JPY": Decimal("152.0"),
+    "CAD": Decimal("1.39"),
+    "AUD": Decimal("1.53"),
+    "SGD": Decimal("1.34"),
+    "THB": Decimal("34.5"),
+    "MYR": Decimal("4.45"),
+    "CNY": Decimal("7.24"),
+    "KRW": Decimal("1390.0"),
+    "CHF": Decimal("0.88"),
+    "AED": Decimal("3.67"),
+    "SAR": Decimal("3.75"),
+    "PKR": Decimal("278.0"),
+    "NPR": Decimal("135.0"),
+    "LKR": Decimal("295.0"),
+}
+
+CURRENCY_ALIASES = {
+    "YEN": "JPY",
+    "RMB": "CNY",
+    "TAKA": "BDT",
+    "TK": "BDT",
+    "RS": "INR",
+}
+
 
 class AIBudgetError(Exception):
     """Raised when Gemini AI budget/pricing generation fails."""
@@ -89,6 +120,166 @@ def _to_decimal(value, default="0.00"):
         return Decimal(raw).quantize(Decimal("0.01"))
     except (InvalidOperation, TypeError, ValueError):
         return Decimal(default)
+
+
+def convert_to_usd(amount, currency_code):
+    """
+    Converts `amount` from `currency_code` into USD using Raidah's cached
+    `destinations.services.currency.usd_to` service, with safe fallback rates
+    if the external exchange-rate service is offline.
+    """
+    dec_amount = _to_decimal(amount, default="0.00")
+    if dec_amount == Decimal("0.00"):
+        return Decimal("0.00")
+
+    code = (currency_code or "USD").strip().upper()
+    code = CURRENCY_ALIASES.get(code, code)
+    if code == "USD":
+        return dec_amount
+
+    rate = None
+    try:
+        from destinations.services.currency import usd_to
+
+        live_rate = usd_to(code)
+        if live_rate and live_rate > 0:
+            rate = Decimal(str(live_rate))
+    except Exception:
+        rate = None
+
+    if rate is None or rate <= Decimal("0.00"):
+        rate = FALLBACK_USD_RATES.get(code, Decimal("1.0"))
+
+    return (dec_amount / rate).quantize(Decimal("0.01"))
+
+
+def get_all_trips_budget_overview(user, status_filter="all"):
+    """
+    Builds an overview of budgets, spending, USD-converted totals, and pending
+    AI proposals across all of the user's trips for the `/budget/` page.
+    """
+    from trips.models import Trip
+
+    valid_filters = ("all", "ongoing", "upcoming", "completed", "archived")
+    current_filter = status_filter if status_filter in valid_filters else "all"
+
+    all_user_trips = (
+        Trip.objects.filter(owner=user)
+        .annotate(
+            spent_total=Coalesce(Sum("expenses__amount"), Decimal("0.00")),
+            expense_count=Count("expenses"),
+        )
+        .prefetch_related("ai_budget_proposals")
+        .order_by("start_date")
+    )
+
+    counts = {
+        "all": 0,
+        "ongoing": 0,
+        "upcoming": 0,
+        "completed": 0,
+        "archived": 0,
+    }
+    total_budget_usd = Decimal("0.00")
+    total_spent_usd = Decimal("0.00")
+    currencies_seen = []
+    filtered_items = []
+
+    for trip in all_user_trips:
+        budget = _to_decimal(trip.budget)
+        spent = _to_decimal(trip.spent_total)
+        remaining = budget - spent
+        is_over = remaining < Decimal("0.00")
+
+        if budget > Decimal("0.00"):
+            raw_pct = float((spent / budget) * Decimal("100"))
+            percent_used = round(raw_pct, 1)
+            bar_width = min(max(raw_pct, 0.0), 100.0)
+        else:
+            percent_used = 100.0 if spent > Decimal("0.00") else 0.0
+            bar_width = 100.0 if spent > Decimal("0.00") else 0.0
+
+        currency = (trip.currency or "USD").strip().upper()
+        budget_usd = convert_to_usd(budget, currency)
+        spent_usd = convert_to_usd(spent, currency)
+
+        proposals = list(trip.ai_budget_proposals.all())
+        latest_proposal = proposals[0] if proposals else None
+        has_pending_ai = bool(latest_proposal and not latest_proposal.is_applied)
+
+        if trip.is_archived:
+            counts["archived"] += 1
+            matches = current_filter == "archived"
+        else:
+            counts["all"] += 1
+            trip_status = trip.status
+            if trip_status in counts:
+                counts[trip_status] += 1
+            total_budget_usd += budget_usd
+            total_spent_usd += spent_usd
+            if currency not in currencies_seen:
+                currencies_seen.append(currency)
+            matches = current_filter in ("all", trip_status)
+
+        if matches:
+            filtered_items.append(
+                {
+                    "trip": trip,
+                    "id": trip.id,
+                    "title": trip.title,
+                    "destination": trip.destination,
+                    "country": trip.country,
+                    "start_date": trip.start_date,
+                    "end_date": trip.end_date,
+                    "duration_days": trip.duration_days,
+                    "travelers": trip.travelers,
+                    "travel_style_display": trip.get_travel_style_display(),
+                    "status": "archived" if trip.is_archived else trip.status,
+                    "is_archived": trip.is_archived,
+                    "currency": currency,
+                    "budget": budget,
+                    "spent": spent,
+                    "remaining": remaining,
+                    "remaining_abs": abs(remaining),
+                    "budget_usd": budget_usd,
+                    "spent_usd": spent_usd,
+                    "is_over_budget": is_over,
+                    "percent_used": percent_used,
+                    "progress_bar_width": round(bar_width, 1),
+                    "expense_count": trip.expense_count,
+                    "has_pending_ai": has_pending_ai,
+                }
+            )
+
+    total_remaining_usd = total_budget_usd - total_spent_usd
+    has_non_usd = any(c != "USD" for c in currencies_seen)
+
+    filter_tabs = [
+        ("all", "All Active", counts["all"]),
+        ("ongoing", "Ongoing", counts["ongoing"]),
+        ("upcoming", "Upcoming", counts["upcoming"]),
+        ("completed", "Completed", counts["completed"]),
+        ("archived", "Archived", counts["archived"]),
+    ]
+
+    return {
+        "trips": filtered_items,
+        "filter_tabs": filter_tabs,
+        "current_filter": current_filter,
+        "counts": counts,
+        "total_trips_any": counts["all"] + counts["archived"],
+        "currencies": currencies_seen,
+        "has_non_usd": has_non_usd,
+        "stats": {
+            "active_count": counts["all"],
+            "archived_count": counts["archived"],
+            "total_budget_usd": total_budget_usd,
+            "total_spent_usd": total_spent_usd,
+            "total_remaining_usd": total_remaining_usd,
+            "total_remaining_usd_abs": abs(total_remaining_usd),
+            "is_over_budget": total_remaining_usd < Decimal("0.00"),
+        },
+    }
 
 
 def get_trip_budget_summary(trip):

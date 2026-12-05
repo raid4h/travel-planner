@@ -10,7 +10,11 @@
     <div class="flex items-center gap-2 text-sm text-slate-500">
       <a href="{% url 'dashboard:home' %}" class="font-medium text-brand-600 hover:text-brand-700">Dashboard</a>
       <span>/</span>
-      <span class="text-slate-700 font-medium">Budget &amp; Expenses</span>
+      <a href="{% url 'budget:index' %}" class="font-medium text-brand-600 hover:text-brand-700">All Budgets</a>
+      {% if trip %}
+      <span>/</span>
+      <span class="text-slate-700 font-medium">{{ trip.title }}</span>
+      {% endif %}
     </div>
 
     {% if user_trips %}

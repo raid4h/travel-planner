@@ -4,7 +4,7 @@ from django.db.models import Count, Sum
 from django.db.models.functions import Coalesce
 
 from budget.models import Expense
-from budget.services import CATEGORY_COLORS
+from budget.services import CATEGORY_COLORS, convert_to_usd
 from destinations.models import Destination
 from itinerary.models import AIPlan
 from trips.models import Trip
@@ -50,6 +50,9 @@ def _enrich_trip(trip):
         percent_used = 100.0 if spent > Decimal("0.00") else 0.0
         bar_width = 100.0 if spent > Decimal("0.00") else 0.0
 
+    currency = (trip.currency or "USD").strip().upper()
+    budget_usd = convert_to_usd(budget, currency)
+    spent_usd = convert_to_usd(spent, currency)
     itinerary_info = get_itinerary_status(trip)
     return {
         "trip": trip,
@@ -63,11 +66,13 @@ def _enrich_trip(trip):
         "travelers": trip.travelers,
         "travel_style_display": trip.get_travel_style_display(),
         "status": trip.status,
-        "currency": trip.currency,
+        "currency": currency,
         "budget": budget,
         "spent": spent,
         "remaining": remaining,
         "remaining_abs": abs(remaining),
+        "budget_usd": budget_usd,
+        "spent_usd": spent_usd,
         "is_over_budget": is_over,
         "percent_used": percent_used,
         "progress_bar_width": round(bar_width, 1),
@@ -126,13 +131,16 @@ def get_dashboard_overview(user):
 
     total_budget = Decimal("0.00")
     total_spent = Decimal("0.00")
+    currencies_seen = []
 
     all_enriched = []
     for trip in trips_qs:
         item = _enrich_trip(trip)
         all_enriched.append(item)
-        total_budget += item["budget"]
-        total_spent += item["spent"]
+        total_budget += item["budget_usd"]
+        total_spent += item["spent_usd"]
+        if item["currency"] not in currencies_seen:
+            currencies_seen.append(item["currency"])
 
         if item["status"] == "ongoing":
             ongoing_trips.append(item)
@@ -142,6 +150,7 @@ def get_dashboard_overview(user):
             completed_trips.append(item)
 
     total_remaining = total_budget - total_spent
+    has_non_usd = any(c != "USD" for c in currencies_seen)
     recent_expenses = (
         Expense.objects.filter(trip__owner=user, trip__is_archived=False)
         .select_related("trip")
@@ -156,7 +165,11 @@ def get_dashboard_overview(user):
         "completed_trips": completed_trips,
         "recent_expenses": recent_expenses,
         "saved_destinations": saved_destinations,
+        "currencies": currencies_seen,
+        "has_non_usd": has_non_usd,
         "stats": {
+            "base_currency": "USD",
+            "has_non_usd": has_non_usd,
             "total_trips": len(all_enriched),
             "ongoing_count": len(ongoing_trips),
             "upcoming_count": len(upcoming_trips),
@@ -171,25 +184,31 @@ def get_dashboard_overview(user):
 
 
 def get_dashboard_chart_data(user, trip_id=None):
-    """Builds JSON-serializable Chart.js datasets for categories and per-trip budgets."""
+    """
+    Builds JSON-serializable Chart.js datasets for categories and per-trip budgets,
+    converting multi-currency amounts to USD so cross-trip comparisons are accurate.
+    """
     expenses_qs = Expense.objects.filter(trip__owner=user, trip__is_archived=False)
     trips_qs = Trip.objects.filter(owner=user, is_archived=False).order_by("start_date")
 
     if trip_id is not None:
         expenses_qs = expenses_qs.filter(trip_id=trip_id)
 
-    cat_rows = {
-        row["category"]: row["total"]
-        for row in expenses_qs.values("category").annotate(
-            total=Coalesce(Sum("amount"), Decimal("0.00"))
+    cat_totals_usd = {}
+    for row in expenses_qs.values("category", "trip__currency").annotate(
+        total=Coalesce(Sum("amount"), Decimal("0.00"))
+    ):
+        cat_code = row["category"]
+        usd_val = convert_to_usd(row["total"], row["trip__currency"])
+        cat_totals_usd[cat_code] = (
+            cat_totals_usd.get(cat_code, Decimal("0.00")) + usd_val
         )
-    }
 
     cat_labels = []
     cat_values = []
     cat_colors = []
     for code, label in Expense.Category.choices:
-        amount = cat_rows.get(code, Decimal("0.00"))
+        amount = cat_totals_usd.get(code, Decimal("0.00"))
         cat_labels.append(label)
         cat_values.append(float(amount))
         cat_colors.append(CATEGORY_COLORS.get(code, "#6b7280"))
@@ -203,10 +222,15 @@ def get_dashboard_chart_data(user, trip_id=None):
     trip_spent = []
     for trip in annotated_trips:
         trip_labels.append(trip.title[:28])
-        trip_budgets.append(float(trip.budget or Decimal("0.00")))
-        trip_spent.append(float(trip.spent_total or Decimal("0.00")))
+        trip_budgets.append(
+            float(convert_to_usd(trip.budget or Decimal("0.00"), trip.currency))
+        )
+        trip_spent.append(
+            float(convert_to_usd(trip.spent_total or Decimal("0.00"), trip.currency))
+        )
 
     return {
+        "currency": "USD",
         "category_chart": {
             "labels": cat_labels,
             "values": cat_values,
