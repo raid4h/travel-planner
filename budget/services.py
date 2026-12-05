@@ -117,7 +117,10 @@ def _to_decimal(value, default="0.00"):
         if cleaned:
             raw = cleaned
     try:
-        return Decimal(raw).quantize(Decimal("0.01"))
+        parsed = Decimal(raw)
+        if not parsed.is_finite():
+            return Decimal(default)
+        return parsed.quantize(Decimal("0.01"))
     except (InvalidOperation, TypeError, ValueError):
         return Decimal(default)
 
@@ -350,6 +353,8 @@ def set_trip_budget(trip, amount):
     cleaned = _to_decimal(amount, default="-1")
     if cleaned < Decimal("0.00"):
         raise ValueError("Budget cannot be negative.")
+    if cleaned > Decimal("9999999999.99"):
+        raise ValueError("Budget exceeds maximum allowed limit.")
     trip.budget = cleaned
     trip.save(update_fields=["budget", "updated_at"])
     return trip

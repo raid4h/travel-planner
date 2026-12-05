@@ -260,6 +260,25 @@ class DashboardTests(TestCase):
             fallback_overview = get_dashboard_overview(self.user)
             self.assertEqual(fallback_overview["stats"]["total_budget"], Decimal("3600.00"))
 
+        # Filtering stats API by another user's trip returns 404
+        other = User.objects.create_user(username="stranger_dash", password="password123")
+        other_trip = Trip.objects.create(
+            owner=other,
+            title="Stranger Trip",
+            destination="Paris",
+            country="France",
+            start_date=today + timedelta(days=2),
+            end_date=today + timedelta(days=5),
+            travelers=1,
+            currency="USD",
+        )
+        self.client.force_login(self.user)
+        bad_filter_resp = self.client.get(
+            reverse("dashboard:api_stats") + f"?trip={other_trip.id}"
+        )
+        self.assertEqual(bad_filter_resp.status_code, 404)
+
+
 
 
 

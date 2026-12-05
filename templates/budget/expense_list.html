@@ -27,7 +27,7 @@
       >
         {% for t in user_trips %}
         <option value="{% url 'budget:expense_list' trip_id=t.id %}" {% if trip and t.id == trip.id %}selected{% endif %}>
-          {{ t.title }} ({{ t.destination }})
+          {{ t.title }} ({{ t.destination }}){% if t.is_archived %} [Archived]{% endif %}
         </option>
         {% endfor %}
       </select>
