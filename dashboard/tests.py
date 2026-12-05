@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -213,6 +214,105 @@ class DashboardTests(TestCase):
         self.assertContains(resp, "Kyoto, Japan — Current Kyoto Trip")
         self.assertContains(resp, "Bali, Indonesia — Upcoming Bali Escape")
         self.assertNotContains(resp, "Secret Island")
+
+    def test_dashboard_multi_currency_conversion_in_kpis_and_charts(self):
+        today = timezone.localdate()
+        bdt_trip = Trip.objects.create(
+            owner=self.user,
+            title="Chittagong Tour",
+            destination="Chittagong",
+            country="Bangladesh",
+            start_date=today + timedelta(days=30),
+            end_date=today + timedelta(days=35),
+            travelers=2,
+            budget=Decimal("12200.00"),
+            currency="BDT",
+        )
+        Expense.objects.create(
+            trip=bdt_trip,
+            title="Seafood Lunch",
+            category=Expense.Category.FOOD,
+            amount=Decimal("6100.00"),
+        )
+
+        with patch("destinations.services.currency.usd_to", return_value=122.0):
+            overview = get_dashboard_overview(self.user)
+            stats = overview["stats"]
+            # 2000 USD + 1500 USD + (12200 BDT / 122 = 100 USD) = 3600.00 USD
+            self.assertTrue(stats["has_non_usd"])
+            self.assertEqual(stats["total_budget"], Decimal("3600.00"))
+            # 650 USD + (6100 BDT / 122 = 50 USD) = 700.00 USD
+            self.assertEqual(stats["total_spent"], Decimal("700.00"))
+            self.assertEqual(stats["total_remaining"], Decimal("2900.00"))
+
+            charts = get_dashboard_chart_data(self.user)
+            self.assertEqual(charts["trip_budget_chart"]["budgets"][-1], 100.0)
+            self.assertEqual(charts["trip_budget_chart"]["spent"][-1], 50.0)
+            # Food category: 50 USD (Kyoto) + 50 USD (Chittagong converted) = 100.0 USD
+            food_idx = charts["category_chart"]["labels"].index("Food")
+            self.assertEqual(charts["category_chart"]["values"][food_idx], 100.0)
+
+        # Offline fallback: if usd_to raises an error, fallback rates still succeed cleanly
+        with patch(
+            "destinations.services.currency.usd_to",
+            side_effect=RuntimeError("Offline"),
+        ):
+            fallback_overview = get_dashboard_overview(self.user)
+            self.assertEqual(fallback_overview["stats"]["total_budget"], Decimal("3600.00"))
+
+        # Filtering stats API by another user's trip returns 404
+        other = User.objects.create_user(username="stranger_dash", password="password123")
+        other_trip = Trip.objects.create(
+            owner=other,
+            title="Stranger Trip",
+            destination="Paris",
+            country="France",
+            start_date=today + timedelta(days=2),
+            end_date=today + timedelta(days=5),
+            travelers=1,
+            currency="USD",
+        )
+        self.client.force_login(self.user)
+        bad_filter_resp = self.client.get(
+            reverse("dashboard:api_stats") + f"?trip={other_trip.id}"
+        )
+        self.assertEqual(bad_filter_resp.status_code, 404)
+
+    def test_dashboard_trip_cards_cross_links_and_completed_section(self):
+        today = timezone.localdate()
+        done_trip = Trip.objects.create(
+            owner=self.user,
+            title="Finished Hanoi Trip",
+            destination="Hanoi",
+            country="Vietnam",
+            start_date=today - timedelta(days=20),
+            end_date=today - timedelta(days=15),
+            travelers=1,
+            budget=Decimal("800.00"),
+            currency="USD",
+        )
+
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse("dashboard:home"))
+        self.assertEqual(resp.status_code, 200)
+
+        # Completed trips are shown even though ongoing + upcoming trips exist
+        self.assertContains(resp, "Completed Trips")
+        self.assertContains(resp, "Finished Hanoi Trip")
+
+        # Every card links to Trip Details, AI Itinerary, Destinations (?trip=) and Budget
+        for trip in (self.ongoing_trip, self.upcoming_trip, done_trip):
+            self.assertContains(resp, reverse("trips:detail", kwargs={"pk": trip.id}))
+            self.assertContains(resp, f"{reverse('destination-page')}?trip={trip.id}")
+            self.assertContains(
+                resp, reverse("budget:expense_list", kwargs={"trip_id": trip.id})
+            )
+        self.assertContains(resp, reverse("itinerary:planner"))
+        self.assertContains(resp, "Trip Details")
+        self.assertContains(resp, "Destinations")
+
+
+
 
 
 

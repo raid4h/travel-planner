@@ -11,31 +11,31 @@
 <div
   id="dashboard-root"
   data-stats-url="{% url 'dashboard:api_stats' %}"
-  class="space-y-8"
+  class="container-page py-8 space-y-8"
 >
   <!-- Top Header -->
-  <div class="flex flex-wrap items-center justify-between gap-4">
+  <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
     <div>
-      <h1 class="text-2xl font-bold text-gray-900">Travel Dashboard</h1>
-      <p class="mt-1 text-sm text-gray-500">Overview of your ongoing &amp; upcoming trips, budgets, and recent spending.</p>
+      <h1 class="text-2xl font-bold text-slate-900">Travel Dashboard</h1>
+      <p class="mt-1 text-sm text-slate-600">Overview of your ongoing &amp; upcoming trips, budgets, and recent spending.</p>
     </div>
 
     <div class="flex flex-wrap items-center gap-2.5">
       <a
-        href="/destinations/"
-        class="rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50"
+        href="{% url 'destination-page' %}"
+        class="btn btn-secondary"
       >
         Explore Destinations
       </a>
       <a
         href="{% url 'budget:index' %}"
-        class="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100"
+        class="rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-100"
       >
         Budget &amp; Expenses
       </a>
       <a
-        href="/admin/trips/trip/add/"
-        class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
+        href="{% url 'trips:create' %}"
+        class="btn btn-primary"
       >
         + New Trip
       </a>
@@ -44,34 +44,36 @@
 
   <!-- 4 Top KPI Statistics Cards -->
   <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-    <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-      <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Active &amp; Upcoming Trips</p>
-      <p class="mt-2 text-2xl font-bold text-gray-900">{{ stats.ongoing_count|add:stats.upcoming_count }}</p>
-      <p class="mt-1 text-xs text-gray-500">
+    <div class="card p-5">
+      <p class="stat-label">Active &amp; Upcoming Trips</p>
+      <p class="mt-2 text-2xl font-bold text-slate-900">{{ stats.ongoing_count|add:stats.upcoming_count }}</p>
+      <p class="mt-1 text-xs text-slate-500">
         {{ stats.ongoing_count }} ongoing &bull; {{ stats.upcoming_count }} upcoming &bull; {{ stats.completed_count }} completed
       </p>
     </div>
 
-    <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-      <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Total Planned Budget</p>
-      <p class="mt-2 text-2xl font-bold text-gray-900">${{ stats.total_budget }}</p>
-      <p class="mt-1 text-xs text-gray-500">Across {{ stats.total_trips }} non-archived trip{{ stats.total_trips|pluralize }}</p>
+    <div class="card p-5">
+      <p class="stat-label">Total Planned Budget (USD)</p>
+      <p class="mt-2 text-2xl font-bold text-slate-900">USD {{ stats.total_budget }}</p>
+      <p class="mt-1 text-xs text-slate-500">
+        {% if stats.has_non_usd %}Converted across {{ overview.currencies|join:", " }}{% else %}Across {{ stats.total_trips }} non-archived trip{{ stats.total_trips|pluralize }}{% endif %}
+      </p>
     </div>
 
-    <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-      <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Total Spent</p>
-      <p class="mt-2 text-2xl font-bold text-blue-600">${{ stats.total_spent }}</p>
-      <p class="mt-1 text-xs text-gray-500">Database-aggregated expenses</p>
+    <div class="card p-5">
+      <p class="stat-label">Total Spent (USD)</p>
+      <p class="mt-2 text-2xl font-bold text-brand-600">USD {{ stats.total_spent }}</p>
+      <p class="mt-1 text-xs text-slate-500">{% if stats.has_non_usd %}Normalized to USD{% else %}Database-aggregated expenses{% endif %}</p>
     </div>
 
-    <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-      <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Remaining Budget</p>
+    <div class="card p-5">
+      <p class="stat-label">Remaining Budget (USD)</p>
       {% if stats.is_over_budget %}
-      <p class="mt-2 text-2xl font-bold text-red-600">-${{ stats.total_remaining_abs }}</p>
+      <p class="mt-2 text-2xl font-bold text-red-600">-USD {{ stats.total_remaining_abs }}</p>
       <p class="mt-1 text-xs text-red-500">Over overall planned budget</p>
       {% else %}
-      <p class="mt-2 text-2xl font-bold text-emerald-600">${{ stats.total_remaining }}</p>
-      <p class="mt-1 text-xs text-gray-500">Available across trips</p>
+      <p class="mt-2 text-2xl font-bold text-emerald-600">USD {{ stats.total_remaining }}</p>
+      <p class="mt-1 text-xs text-slate-500">Available across trips</p>
       {% endif %}
     </div>
   </div>
@@ -79,31 +81,31 @@
   <!-- Charts Section -->
   <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
     <!-- Budget vs Actual Spending Bar Chart -->
-    <div class="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+    <div class="card p-6">
       <div class="mb-4">
-        <h2 class="text-base font-bold text-gray-900">Budget vs. Actual Spending</h2>
-        <p class="text-xs text-gray-500">Comparison per trip</p>
+        <h2 class="text-base font-bold text-slate-900">Budget vs. Actual Spending</h2>
+        <p class="text-xs text-slate-500">Comparison per trip (converted to USD)</p>
       </div>
-      <div class="relative h-64">
+      <div class="relative h-64 overflow-hidden">
         <canvas id="tripBudgetBarChart"></canvas>
-        <div id="bar-chart-empty" class="hidden flex h-full items-center justify-center text-sm text-gray-400">
+        <div id="bar-chart-empty" class="hidden flex h-full items-center justify-center text-sm text-slate-400">
           Add a trip to view budget comparison charts.
         </div>
       </div>
     </div>
 
     <!-- Category Breakdown Doughnut Chart -->
-    <div class="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+    <div class="card p-6">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-base font-bold text-gray-900">Expenses by Category</h2>
-          <p class="text-xs text-gray-500">Breakdown across food, transport, stays &amp; more</p>
+          <h2 class="text-base font-bold text-slate-900">Expenses by Category</h2>
+          <p class="text-xs text-slate-500">Breakdown across food, transport, stays &amp; more (USD)</p>
         </div>
 
         {% if overview.all_trips %}
         <select
           id="chart-trip-filter"
-          class="rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 focus:border-blue-500 focus:outline-none"
+          class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 focus:border-brand-500 focus:outline-none"
         >
           <option value="">All Trips</option>
           {% for item in overview.all_trips %}
@@ -112,9 +114,9 @@
         </select>
         {% endif %}
       </div>
-      <div class="relative h-64">
+      <div class="relative h-64 overflow-hidden">
         <canvas id="categoryDoughnutChart"></canvas>
-        <div id="doughnut-chart-empty" class="hidden flex h-full items-center justify-center text-sm text-gray-400">
+        <div id="doughnut-chart-empty" class="hidden flex h-full items-center justify-center text-sm text-slate-400">
           Log expenses to see category distribution.
         </div>
       </div>
@@ -139,7 +141,9 @@
               Itinerary: {{ item.itinerary_status.label }}
             </span>
           </div>
-          <h3 class="mt-3 text-base font-bold text-gray-900">{{ item.title }}</h3>
+          <h3 class="mt-3 text-base font-bold text-gray-900 break-words">
+            <a href="{% url 'trips:detail' pk=item.id %}" class="hover:text-brand-600">{{ item.title }}</a>
+          </h3>
           <p class="text-xs font-medium text-gray-500">{{ item.destination }}{% if item.country %}, {{ item.country }}{% endif %}</p>
           <p class="mt-1 text-xs text-gray-400">{{ item.start_date|date:"Y-m-d" }} &rarr; {{ item.end_date|date:"Y-m-d" }} ({{ item.duration_days }}d)</p>
 
@@ -161,12 +165,10 @@
           </div>
         </div>
 
-        <div class="mt-5 flex items-center justify-between border-t border-gray-100 pt-3 text-xs">
-          <span class="text-gray-500">Budget: <strong>{{ item.currency }} {{ item.budget }}</strong></span>
-          <a href="{% url 'budget:expense_list' trip_id=item.id %}" class="font-semibold text-blue-600 hover:text-blue-700">
-            Manage Budget &rarr;
-          </a>
+        <div class="mt-5 border-t border-gray-100 pt-3 text-xs text-gray-500">
+          Budget: <strong>{{ item.currency }} {{ item.budget }}</strong>{% if item.currency != "USD" %} <span class="text-gray-400">(&approx; USD {{ item.budget_usd }})</span>{% endif %}
         </div>
+        {% include "dashboard/partials/trip_card_links.html" %}
       </div>
       {% endfor %}
     </div>
@@ -185,64 +187,57 @@
       {% if overview.upcoming_trips %}
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {% for item in overview.upcoming_trips %}
-        <div class="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        <div class="card flex flex-col justify-between p-5">
           <div>
             <div class="flex items-center justify-between gap-2">
-              <span class="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">{{ item.travel_style_display }}</span>
-              <span class="rounded-full px-2.5 py-0.5 text-[11px] font-medium {% if item.itinerary_status.has_itinerary %}bg-indigo-50 text-indigo-700{% else %}bg-gray-100 text-gray-600{% endif %}">
+              <span class="badge-blue">{{ item.travel_style_display }}</span>
+              <span class="rounded-full px-2.5 py-0.5 text-[11px] font-medium {% if item.itinerary_status.has_itinerary %}bg-indigo-50 text-indigo-700{% else %}bg-slate-100 text-slate-600{% endif %}">
                 {{ item.itinerary_status.label }}
               </span>
             </div>
 
-            <h3 class="mt-3 text-base font-bold text-gray-900">{{ item.title }}</h3>
-            <p class="text-xs font-medium text-gray-500">{{ item.destination }}{% if item.country %}, {{ item.country }}{% endif %}</p>
-            <p class="mt-1 text-xs text-gray-400">{{ item.start_date|date:"Y-m-d" }} &rarr; {{ item.end_date|date:"Y-m-d" }}</p>
+            <h3 class="mt-3 text-base font-bold text-slate-900 break-words">
+              <a href="{% url 'trips:detail' pk=item.id %}" class="hover:text-brand-600">{{ item.title }}</a>
+            </h3>
+            <p class="text-xs font-medium text-slate-500">{{ item.destination }}{% if item.country %}, {{ item.country }}{% endif %}</p>
+            <p class="mt-1 text-xs text-slate-400">{{ item.start_date|date:"Y-m-d" }} &rarr; {{ item.end_date|date:"Y-m-d" }}</p>
 
             <div class="mt-4">
               <div class="flex justify-between text-xs">
-                <span class="text-gray-600">Spent: {{ item.currency }} {{ item.spent }}</span>
+                <span class="text-slate-600">Spent: {{ item.currency }} {{ item.spent }}</span>
                 {% if item.is_over_budget %}
                 <span class="font-semibold text-red-600">-{{ item.currency }} {{ item.remaining_abs }}</span>
                 {% else %}
                 <span class="font-semibold text-emerald-600">Left: {{ item.currency }} {{ item.remaining }}</span>
                 {% endif %}
               </div>
-              <div class="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-gray-100">
+              <div class="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
                 <div
-                  class="h-full rounded-full {% if item.is_over_budget %}bg-red-500{% else %}bg-blue-600{% endif %}"
+                  class="h-full rounded-full {% if item.is_over_budget %}bg-red-500{% else %}bg-brand-600{% endif %}"
                   style="width: {{ item.progress_bar_width }}%;"
                 ></div>
               </div>
             </div>
           </div>
 
-          <div class="mt-4 flex items-center justify-between border-t border-gray-100 pt-3 text-xs">
-            <span class="text-gray-500">Total: <strong>{{ item.currency }} {{ item.budget }}</strong></span>
-            <a href="{% url 'budget:expense_list' trip_id=item.id %}" class="font-semibold text-blue-600 hover:text-blue-700">
-              Budget &amp; AI Pricing &rarr;
-            </a>
+          <div class="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
+            Total: <strong>{{ item.currency }} {{ item.budget }}</strong>{% if item.currency != "USD" %} <span class="text-slate-400">(&approx; USD {{ item.budget_usd }})</span>{% endif %}
           </div>
+          {% include "dashboard/partials/trip_card_links.html" %}
         </div>
         {% endfor %}
       </div>
       {% elif overview.all_trips %}
-      <div class="rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
-        <p class="text-sm text-gray-600">No upcoming trips scheduled right now.</p>
-        <div class="mt-3 flex flex-wrap justify-center gap-2">
-          {% for item in overview.completed_trips %}
-          <a href="{% url 'budget:expense_list' trip_id=item.id %}" class="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-blue-600 hover:bg-gray-50">
-            View Completed: {{ item.title }} &rarr;
-          </a>
-          {% endfor %}
-        </div>
+      <div class="card p-8 text-center">
+        <p class="text-sm text-slate-600">No upcoming trips scheduled right now.</p>
       </div>
       {% else %}
-      <div class="rounded-2xl border border-gray-200 bg-white p-10 text-center shadow-sm">
-        <p class="text-sm font-semibold text-gray-800">You don't have any trips yet.</p>
-        <p class="mt-1 text-xs text-gray-500">Create your first trip to test AI Budget Pricing and expense charts.</p>
+      <div class="card p-10 text-center">
+        <p class="text-sm font-semibold text-slate-800">You don't have any trips yet.</p>
+        <p class="mt-1 text-xs text-slate-500">Create your first trip to test AI Budget Pricing and expense charts.</p>
         <a
-          href="/admin/trips/trip/add/"
-          class="mt-4 inline-block rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+          href="{% url 'trips:create' %}"
+          class="btn btn-primary mt-4 text-xs"
         >
           + Create First Trip
         </a>
@@ -252,9 +247,9 @@
 
     <!-- Recent Expenses Feed (1 col) -->
     <div class="space-y-4">
-      <h2 class="text-lg font-bold text-gray-900">Recent Expenses</h2>
+      <h2 class="text-lg font-bold text-slate-900">Recent Expenses</h2>
 
-      <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <div class="card p-5">
         {% if overview.recent_expenses %}
         <div class="divide-y divide-gray-100">
           {% for exp in overview.recent_expenses %}
@@ -278,6 +273,58 @@
       </div>
     </div>
   </div>
+
+  <!-- Completed Trips (always shown when any exist) -->
+  {% if overview.completed_trips %}
+  <section class="space-y-4">
+    <div class="flex items-center justify-between">
+      <h2 class="text-lg font-bold text-slate-900">Completed Trips</h2>
+      <span class="badge-gray">{{ overview.completed_trips|length }} completed</span>
+    </div>
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {% for item in overview.completed_trips %}
+      <div class="card flex flex-col justify-between p-5">
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="badge-gray">Completed</span>
+            <span class="rounded-full px-2.5 py-0.5 text-[11px] font-medium {% if item.itinerary_status.has_itinerary %}bg-indigo-50 text-indigo-700{% else %}bg-slate-100 text-slate-600{% endif %}">
+              {{ item.itinerary_status.label }}
+            </span>
+          </div>
+          <h3 class="mt-3 text-base font-bold text-slate-900 break-words">
+            <a href="{% url 'trips:detail' pk=item.id %}" class="hover:text-brand-600">{{ item.title }}</a>
+          </h3>
+          <p class="text-xs font-medium text-slate-500">{{ item.destination }}{% if item.country %}, {{ item.country }}{% endif %}</p>
+          <p class="mt-1 text-xs text-slate-400">{{ item.start_date|date:"Y-m-d" }} &rarr; {{ item.end_date|date:"Y-m-d" }} ({{ item.duration_days }}d)</p>
+
+          <div class="mt-4">
+            <div class="flex justify-between text-xs">
+              <span class="text-slate-600">Spent: {{ item.currency }} {{ item.spent }}</span>
+              {% if item.is_over_budget %}
+              <span class="font-semibold text-red-600">Over: -{{ item.currency }} {{ item.remaining_abs }}</span>
+              {% else %}
+              <span class="font-semibold text-emerald-600">Left: {{ item.currency }} {{ item.remaining }}</span>
+              {% endif %}
+            </div>
+            <div class="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                class="h-full rounded-full {% if item.is_over_budget %}bg-red-500{% else %}bg-slate-400{% endif %}"
+                style="width: {{ item.progress_bar_width }}%;"
+              ></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
+          Budget: <strong>{{ item.currency }} {{ item.budget }}</strong>{% if item.currency != "USD" %} <span class="text-slate-400">(&approx; USD {{ item.budget_usd }})</span>{% endif %}
+        </div>
+        {% include "dashboard/partials/trip_card_links.html" %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
 
   <!-- Destination Weather Forecast (Reuses Raidah's weather_card.html partial) -->
   <section class="space-y-3">

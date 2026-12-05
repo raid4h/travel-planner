@@ -1,0 +1,12 @@
+{% comment %}
+  Shared quick-link row for every trip card on the Dashboard.
+  Expects `item` (an enriched trip dict from dashboard.services._enrich_trip).
+  Links into the other members' pages (read-only): Trip Details (Nafisa),
+  AI Itinerary (Mariam), Destinations & Map (Raidah) and Budget (this app).
+{% endcomment %}
+<div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-100 pt-3 text-xs font-semibold">
+  <a href="{% url 'trips:detail' pk=item.id %}" class="text-slate-600 hover:text-brand-700">Trip Details</a>
+  <a href="{% url 'itinerary:planner' %}" class="text-slate-600 hover:text-brand-700">AI Itinerary</a>
+  <a href="{% url 'destination-page' %}?trip={{ item.id }}" class="text-slate-600 hover:text-brand-700">Destinations</a>
+  <a href="{% url 'budget:expense_list' trip_id=item.id %}" class="ml-auto text-brand-600 hover:text-brand-700">Budget &amp; AI Pricing &rarr;</a>
+</div>

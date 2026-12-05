@@ -357,5 +357,169 @@ class BudgetAndExpenseTests(TestCase):
         )
         self.assertNotContains(after_resp, 'id="saved-ai-proposal-data"')
 
+    def test_all_trips_budget_overview_page_and_filters(self):
+        today = timezone.localdate()
+        bdt_trip = Trip.objects.create(
+            owner=self.user,
+            title="Cox's Bazar Weekend",
+            destination="Cox's Bazar",
+            country="Bangladesh",
+            start_date=today + timedelta(days=15),
+            end_date=today + timedelta(days=18),
+            travelers=2,
+            budget=Decimal("24400.00"),
+            currency="BDT",
+        )
+        archived_trip = Trip.objects.create(
+            owner=self.user,
+            title="Old Sylhet Trip",
+            destination="Sylhet",
+            country="Bangladesh",
+            start_date=today - timedelta(days=40),
+            end_date=today - timedelta(days=37),
+            travelers=1,
+            budget=Decimal("5000.00"),
+            currency="BDT",
+            is_archived=True,
+        )
+        Trip.objects.create(
+            owner=self.other_user,
+            title="Private Stranger Trip",
+            destination="Rome",
+            country="Italy",
+            start_date=today + timedelta(days=5),
+            end_date=today + timedelta(days=9),
+            travelers=1,
+            budget=Decimal("900.00"),
+            currency="USD",
+        )
+        AIBudgetProposal.objects.create(
+            trip=self.trip,
+            currency="USD",
+            recommended_total_budget=Decimal("2200.00"),
+            proposed_items_total=Decimal("2200.00"),
+            summary="Pending proposal",
+            categories=[],
+            proposed_expenses=[],
+            is_applied=False,
+        )
+
+        self.client.force_login(self.user)
+        with patch("destinations.services.currency.usd_to", return_value=122.0):
+            resp = self.client.get(reverse("budget:index"))
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, "Manage Trips &amp; Budgets")
+            self.assertContains(resp, "Tokyo Autumn Adventure")
+            self.assertContains(resp, "Cox&#x27;s Bazar Weekend")
+            self.assertContains(resp, "AI Proposal Saved")
+            # 3000 USD + (24400 BDT / 122 = 200 USD) = 3200.00 USD
+            self.assertContains(resp, "USD 3200.00")
+            self.assertNotContains(resp, "Old Sylhet Trip")
+            self.assertNotContains(resp, "Private Stranger Trip")
+
+            archived_resp = self.client.get(reverse("budget:index") + "?status=archived")
+            self.assertEqual(archived_resp.status_code, 200)
+            self.assertContains(archived_resp, archived_trip.title)
+            self.assertNotContains(archived_resp, bdt_trip.title)
+
+    def test_strict_expense_date_within_trip_dates_and_validation_guards(self):
+        self.client.force_login(self.user)
+        add_url = reverse("budget:expense_create", kwargs={"trip_id": self.trip.id})
+
+        # 1. HTML date input carries min/max attributes matching trip start/end dates
+        get_resp = self.client.get(add_url)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, f'min="{self.trip.start_date}"')
+        self.assertContains(get_resp, f'max="{self.trip.end_date}"')
+
+        # 2. Date before trip.start_date is rejected in HTML form
+        before_resp = self.client.post(
+            add_url,
+            {
+                "title": "Early Purchase",
+                "category": "other",
+                "amount": "25.00",
+                "date": str(self.trip.start_date - timedelta(days=1)),
+                "notes": "",
+            },
+        )
+        self.assertEqual(before_resp.status_code, 200)
+        self.assertContains(before_resp, "Expense date must be within the trip dates")
+        self.assertEqual(self.trip.expenses.count(), 0)
+
+        # 3. Date after trip.end_date is rejected in HTML form
+        after_resp = self.client.post(
+            add_url,
+            {
+                "title": "Late Purchase",
+                "category": "food",
+                "amount": "30.00",
+                "date": str(self.trip.end_date + timedelta(days=1)),
+                "notes": "",
+            },
+        )
+        self.assertEqual(after_resp.status_code, 200)
+        self.assertContains(after_resp, "Expense date must be within the trip dates")
+        self.assertEqual(self.trip.expenses.count(), 0)
+
+        # 4. Valid date inside [start_date, end_date] succeeds and cannot spoof is_ai_generated via API
+        api_bad_date = self.api.post(
+            "/api/expenses/",
+            {
+                "trip": self.trip.id,
+                "title": "Out of Range API",
+                "category": "food",
+                "amount": "40.00",
+                "date": str(self.trip.end_date + timedelta(days=3)),
+            },
+            format="json",
+        )
+        self.assertEqual(api_bad_date.status_code, 400)
+        self.assertIn("date", api_bad_date.data)
+
+        api_ok = self.api.post(
+            "/api/expenses/",
+            {
+                "trip": self.trip.id,
+                "title": "  Valid Lunch  ",
+                "category": "food",
+                "amount": "40.00",
+                "date": str(self.trip.end_date),
+                "is_ai_generated": True,
+            },
+            format="json",
+        )
+        self.assertEqual(api_ok.status_code, 201)
+        created_exp = Expense.objects.get(pk=api_ok.data["id"])
+        self.assertEqual(created_exp.title, "Valid Lunch")
+        self.assertFalse(created_exp.is_ai_generated)
+
+        # 5. String "false" for apply_expenses in ai-apply does not accidentally create expenses
+        prop = AIBudgetProposal.objects.create(
+            trip=self.trip,
+            currency="USD",
+            recommended_total_budget=Decimal("1800.00"),
+            proposed_items_total=Decimal("1800.00"),
+            summary="String bool test",
+            categories=[],
+            proposed_expenses=[
+                {"title": "AI Hotel", "category": "accommodation", "amount": "1800.00", "notes": ""}
+            ],
+        )
+        apply_resp = self.api.post(
+            reverse("budget:api_ai_apply", kwargs={"trip_id": self.trip.id}),
+            {
+                "proposal_id": prop.id,
+                "apply_budget": "true",
+                "apply_expenses": "false",
+            },
+            format="json",
+        )
+        self.assertEqual(apply_resp.status_code, 200)
+        self.assertEqual(apply_resp.data["applied_expenses_count"], 0)
+        self.assertEqual(self.trip.expenses.filter(is_ai_generated=True).count(), 0)
+
+
+
 
 

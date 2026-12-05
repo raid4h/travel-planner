@@ -56,8 +56,16 @@ class Expense(models.Model):
         errors = {}
         if self.amount is not None and self.amount <= 0:
             errors["amount"] = "Expense amount must be greater than zero."
-        if self.title is not None and not self.title.strip():
-            errors["title"] = "Expense title cannot be blank."
+        if self.title is not None:
+            self.title = self.title.strip()
+            if not self.title:
+                errors["title"] = "Expense title cannot be blank."
+        if self.trip_id and self.date is not None:
+            if self.date < self.trip.start_date or self.date > self.trip.end_date:
+                errors["date"] = (
+                    f"Expense date must be within the trip dates "
+                    f"({self.trip.start_date} to {self.trip.end_date})."
+                )
         if errors:
             raise ValidationError(errors)
 

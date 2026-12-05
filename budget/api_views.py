@@ -113,14 +113,32 @@ class TripAIBudgetProposeAPIView(APIView):
         return Response(proposal, status=status.HTTP_201_CREATED)
 
 
+def _parse_bool(value, default=False):
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ("true", "1", "yes", "on"):
+            return True
+        if lowered in ("false", "0", "no", "off", ""):
+            return False
+    return bool(value)
+
+
 class TripAIBudgetApplyAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, trip_id):
         trip = get_object_or_404(Trip, pk=trip_id, owner=request.user)
-        apply_budget_flag = bool(request.data.get("apply_budget", True))
-        apply_expenses_flag = bool(request.data.get("apply_expenses", False))
-        replace_existing_ai = bool(request.data.get("replace_existing_ai", True))
+        apply_budget_flag = _parse_bool(request.data.get("apply_budget"), default=True)
+        apply_expenses_flag = _parse_bool(
+            request.data.get("apply_expenses"), default=False
+        )
+        replace_existing_ai = _parse_bool(
+            request.data.get("replace_existing_ai"), default=True
+        )
 
         proposal_id = request.data.get("proposal_id")
         if proposal_id is not None:
