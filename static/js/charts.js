@@ -100,7 +100,7 @@
         maintainAspectRatio: false,
         cutout: "62%",
         plugins: {
-          legend: { position: "right" },
+          legend: { position: "bottom" },
         },
       },
     });
