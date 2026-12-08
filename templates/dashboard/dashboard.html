@@ -411,31 +411,41 @@
           {% endif %}
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-          <!-- Left Chart: Bar Comparison -->
-          <div class="md:col-span-7">
-            <div class="flex items-center justify-between mb-2">
+        <div>
+          <div class="hidden md:grid md:grid-cols-12 md:gap-6 mb-2">
+            <div class="md:col-span-7 flex items-center justify-between">
               <span id="barChartTitleLabel" class="text-xs font-bold uppercase tracking-wider text-slate-500">Budget vs. Actual Spent (USD)</span>
             </div>
-            <div class="relative h-64 w-full overflow-hidden">
-              <canvas id="tripBudgetBarChart"></canvas>
-              <div id="bar-chart-empty" class="hidden flex h-full items-center justify-center text-sm text-slate-400">
-                Create a trip with a budget to compare planned vs. actual spending.
-              </div>
+            <div class="md:col-span-5 flex items-center">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Expenses by Category</span>
             </div>
           </div>
 
-          <!-- Right Chart: Category Donut -->
-          <div class="md:col-span-5 flex flex-col items-center">
-            <span class="text-xs font-bold uppercase tracking-wider text-slate-500 self-start mb-2">Expenses by Category</span>
-            <div class="relative h-52 w-52 flex items-center justify-center">
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+            <!-- Left Chart: Bar Comparison -->
+            <div class="md:col-span-7">
+              <div class="flex items-center justify-between mb-2 md:hidden">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Budget vs. Actual Spent</span>
+              </div>
+              <div class="relative h-64 w-full overflow-hidden">
+                <canvas id="tripBudgetBarChart"></canvas>
+                <div id="bar-chart-empty" class="hidden flex h-full items-center justify-center text-sm text-slate-400">
+                  Create a trip with a budget to compare planned vs. actual spending.
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Chart: Category Donut -->
+            <div class="md:col-span-5 flex flex-col items-center">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-500 self-start mb-2 md:hidden">Expenses by Category</span>
+              <div class="relative h-56 w-57 flex items-center justify-center">
               <canvas id="categoryDoughnutChart"></canvas>
               <div id="doughnut-chart-empty" class="hidden flex h-full items-center justify-center text-center text-xs text-slate-400 px-3">
                 Log expenses to see category distribution.
               </div>
             </div>
             <!-- Mini Legend Pills -->
-            <div class="flex flex-wrap justify-center gap-1.5 mt-3 text-[11px] text-slate-600">
+            <div class="flex flex-wrap justify-center gap-1.5 mt-2 text-[11px] text-slate-600">
               <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50"><span class="w-2 h-2 rounded-full bg-amber-500"></span>Food</span>
               <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50"><span class="w-2 h-2 rounded-full bg-blue-500"></span>Transport</span>
               <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50"><span class="w-2 h-2 rounded-full bg-purple-500"></span>Accommodation</span>
@@ -443,6 +453,7 @@
               <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50"><span class="w-2 h-2 rounded-full bg-pink-500"></span>Shopping</span>
               <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-50"><span class="w-2 h-2 rounded-full bg-slate-500"></span>Other</span>
             </div>
+          </div>
           </div>
         </div>
       </div>
@@ -694,5 +705,5 @@
 {% block extra_js %}
 <script src="{% static 'js/dest_utils.js' %}"></script>
 <script src="{% static 'js/weather.js' %}"></script>
-<script src="{% static 'js/charts.js' %}"></script>
+<script src="{% static 'js/charts.js' %}?v=2"></script>
 {% endblock %}

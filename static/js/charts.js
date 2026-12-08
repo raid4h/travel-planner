@@ -171,7 +171,10 @@
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        cutout: "70%",
+        cutout: "68%",
+        layout: {
+          padding: 4,
+        },
         plugins: {
           legend: { display: false },
           tooltip: {
