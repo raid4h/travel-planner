@@ -1,12 +1,19 @@
 {% comment %}
-  Shared quick-link row for every trip card on the Dashboard.
+  Shared action bar for every trip card on the redesigned Dashboard.
   Expects `item` (an enriched trip dict from dashboard.services._enrich_trip).
   Links into the other members' pages (read-only): Trip Details (Nafisa),
   AI Itinerary (Mariam), Destinations & Map (Raidah) and Budget (this app).
 {% endcomment %}
-<div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-slate-100 pt-3 text-xs font-semibold">
-  <a href="{% url 'trips:detail' pk=item.id %}" class="text-slate-600 hover:text-brand-700">Trip Details</a>
-  <a href="{% url 'itinerary:planner' %}" class="text-slate-600 hover:text-brand-700">AI Itinerary</a>
-  <a href="{% url 'destination-page' %}?trip={{ item.id }}" class="text-slate-600 hover:text-brand-700">Destinations</a>
-  <a href="{% url 'budget:expense_list' trip_id=item.id %}" class="ml-auto text-brand-600 hover:text-brand-700">Budget &amp; AI Pricing &rarr;</a>
+<div class="border-t border-slate-100 bg-slate-50/80 px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+  <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-medium text-slate-600">
+    <a href="{% url 'trips:detail' pk=item.id %}" class="hover:text-brand-600 transition">Trip Details</a>
+    <span class="text-slate-300">|</span>
+    <a href="{% url 'itinerary:planner' %}" class="hover:text-brand-600 transition">AI Itinerary</a>
+    <span class="text-slate-300">|</span>
+    <a href="{% url 'destination-page' %}?trip={{ item.id }}" class="hover:text-brand-600 transition">Destinations</a>
+  </div>
+  <a href="{% url 'budget:expense_list' trip_id=item.id %}" class="inline-flex items-center gap-1.5 font-semibold text-brand-600 hover:text-brand-700">
+    <span>Budget &amp; AI Pricing</span>
+    <i class="fa-solid fa-arrow-right text-[10px]"></i>
+  </a>
 </div>

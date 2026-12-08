@@ -312,6 +312,32 @@ class DashboardTests(TestCase):
         self.assertContains(resp, reverse("itinerary:planner"))
         self.assertContains(resp, "Trip Details")
         self.assertContains(resp, "Destinations")
+        self.assertContains(resp, 'id="dashboard-scope-filter"')
+        self.assertContains(resp, 'id="currUSD"')
+        self.assertContains(resp, 'id="currBDT"')
+        self.assertContains(resp, 'id="completedTripsToggle"')
+
+    def test_dashboard_focus_scope_api_filters_kpis_and_charts_to_single_trip(self):
+        self.client.force_login(self.user)
+        with patch("destinations.services.currency.usd_to", return_value=122.0):
+            resp = self.client.get(
+                f"{reverse('dashboard:api_stats')}?trip={self.ongoing_trip.id}"
+            )
+            self.assertEqual(resp.status_code, 200)
+            payload = resp.json()
+            stats = payload["stats"]
+            self.assertEqual(stats["total_trips"], 1)
+            self.assertEqual(stats["ongoing_count"], 1)
+            self.assertEqual(stats["upcoming_count"], 0)
+            self.assertEqual(stats["total_budget"], "2000.00")
+            self.assertEqual(stats["total_spent"], "650.00")
+            self.assertEqual(stats["total_budget_bdt"], "244000.00")
+            self.assertEqual(stats["spent_percent"], 32.5)
+            self.assertEqual(
+                payload["charts"]["trip_budget_chart"]["labels"],
+                [self.ongoing_trip.title],
+            )
+
 
 
 
