@@ -171,6 +171,7 @@
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        radius: "85%",
         cutout: "68%",
         layout: {
           padding: 4,

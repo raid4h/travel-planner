@@ -430,7 +430,7 @@
             </div>
 
             <!-- Right Chart: Category Donut -->
-            <div class="md:col-span-5 flex flex-col items-center">
+            <div class="md:col-span-5 flex flex-col items-center md:pr-5">
               <span class="text-xs font-bold uppercase tracking-wider text-slate-500 self-start mb-2 md:hidden">Expenses by Category</span>
               <div class="relative h-56 w-56 flex items-center justify-center">
               <canvas id="categoryDoughnutChart"></canvas>
@@ -677,5 +677,5 @@
 {% block extra_js %}
 <script src="{% static 'js/dest_utils.js' %}"></script>
 <script src="{% static 'js/weather.js' %}"></script>
-<script src="{% static 'js/charts.js' %}?v=3"></script>
+<script src="{% static 'js/charts.js' %}?v=4"></script>
 {% endblock %}
