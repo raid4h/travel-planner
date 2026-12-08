@@ -307,7 +307,7 @@
         "text-xs font-semibold tracking-wide " +
         (isOver ? "text-red-500" : "text-emerald-600");
       remValEl.className =
-        "text-xl font-display font-bold tracking-tight " +
+        "text-xl font-bold " +
         (isOver ? "text-red-600" : "text-emerald-600");
 
       if (remStatusPill) {
