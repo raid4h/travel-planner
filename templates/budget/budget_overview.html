@@ -5,22 +5,11 @@
 {% block content %}
 <div class="container-page py-8 space-y-6">
   <!-- Header -->
-  <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-    <div>
-      <h1 class="text-2xl font-bold text-slate-900">Manage Trips &amp; Budgets</h1>
-      <p class="mt-1 text-sm text-slate-600">
-        Track planned budgets, spending, and Gemini AI pricing across all your trips.
-      </p>
-    </div>
-
-    <div class="flex flex-wrap items-center gap-2.5">
-      <a href="{% url 'dashboard:home' %}" class="btn btn-secondary">
-        Dashboard
-      </a>
-      <a href="{% url 'trips:create' %}" class="btn btn-primary">
-        + New Trip
-      </a>
-    </div>
+  <div>
+    <h1 class="text-2xl font-bold text-slate-900">Manage Trips &amp; Budgets</h1>
+    <p class="mt-1 text-sm text-slate-600">
+      Track planned budgets, spending, and Gemini AI pricing across all your trips.
+    </p>
   </div>
 
   {% if overview.total_trips_any == 0 %}

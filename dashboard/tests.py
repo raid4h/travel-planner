@@ -85,6 +85,8 @@ class DashboardTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Current Kyoto Trip")
         self.assertContains(resp, "Upcoming Bali Escape")
+        self.assertNotContains(resp, "Explore Destinations")
+        self.assertNotContains(resp, "+ New Trip")
 
         api_resp = self.client.get(reverse("dashboard:api_stats"))
         self.assertEqual(api_resp.status_code, 200)
