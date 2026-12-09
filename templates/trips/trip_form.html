@@ -11,6 +11,8 @@ Contains:
     edit page): type a change, e.g. "make it luxury and add 2 days", and
     the AI updates the form. Nothing is saved until you press the save
     button. (static/js/trip_ai.js, trips/ai_views.py, trips/ai.py)
+    Both can also be SPOKEN: the Speak button (English or Bangla) appears
+    only in browsers that support speech recognition (Chrome, Edge).
   - Section 1 "Trip basics": title, destination, country
   - Section 2 "Dates and travelers": start/end date, travelers, style
   - Section 3 "Interests": comma-separated tags (static/js/common.js
@@ -52,6 +54,12 @@ Used by: trips.views.TripCreateView and trips.views.TripUpdateView
                 placeholder="Where, when, how many people, what you like&hellip;"></textarea>
       <div class="mt-3 flex flex-wrap items-center gap-3">
         <button type="button" data-ai-button class="btn btn-primary">{% if is_edit %}Refine with AI{% else %}Fill with AI{% endif %}</button>
+        {# Voice input: hidden until static/js/trip_ai.js finds that this browser can listen #}
+        <button type="button" data-ai-mic aria-pressed="false" class="btn btn-secondary hidden">&#127908; Speak</button>
+        <select data-ai-lang aria-label="Speech language" class="form-input hidden w-auto py-1.5 text-sm">
+          <option value="en-US">English</option>
+          <option value="bn-BD">&#2476;&#2494;&#2434;&#2482;&#2494;</option>
+        </select>
         <span class="text-xs text-slate-500">Tip: Ctrl + Enter also works.</span>
       </div>
       <p data-ai-ok hidden role="status" class="mt-3 text-sm text-emerald-700"></p>
