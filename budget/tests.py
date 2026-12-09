@@ -409,6 +409,7 @@ class BudgetAndExpenseTests(TestCase):
             resp = self.client.get(reverse("budget:index"))
             self.assertEqual(resp.status_code, 200)
             self.assertContains(resp, "Manage Trips &amp; Budgets")
+            self.assertNotContains(resp, "+ New Trip")
             self.assertContains(resp, "Tokyo Autumn Adventure")
             self.assertContains(resp, "Cox&#x27;s Bazar Weekend")
             self.assertContains(resp, "AI Proposal Saved")

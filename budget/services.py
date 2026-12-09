@@ -125,20 +125,15 @@ def _to_decimal(value, default="0.00"):
         return Decimal(default)
 
 
-def convert_to_usd(amount, currency_code):
+def get_usd_rate(currency_code):
     """
-    Converts `amount` from `currency_code` into USD using Raidah's cached
-    `destinations.services.currency.usd_to` service, with safe fallback rates
-    if the external exchange-rate service is offline.
+    Returns how many units of `currency_code` equal 1 USD using Raidah's cached
+    `destinations.services.currency.usd_to` service, with safe offline fallbacks.
     """
-    dec_amount = _to_decimal(amount, default="0.00")
-    if dec_amount == Decimal("0.00"):
-        return Decimal("0.00")
-
     code = (currency_code or "USD").strip().upper()
     code = CURRENCY_ALIASES.get(code, code)
     if code == "USD":
-        return dec_amount
+        return Decimal("1.0")
 
     rate = None
     try:
@@ -152,7 +147,22 @@ def convert_to_usd(amount, currency_code):
 
     if rate is None or rate <= Decimal("0.00"):
         rate = FALLBACK_USD_RATES.get(code, Decimal("1.0"))
+    return rate
 
+
+def convert_to_usd(amount, currency_code):
+    """
+    Converts `amount` from `currency_code` into USD using Raidah's cached
+    `destinations.services.currency.usd_to` service, with safe fallback rates
+    if the external exchange-rate service is offline.
+    """
+    dec_amount = _to_decimal(amount, default="0.00")
+    if dec_amount == Decimal("0.00"):
+        return Decimal("0.00")
+
+    rate = get_usd_rate(currency_code)
+    if rate == Decimal("1.0"):
+        return dec_amount
     return (dec_amount / rate).quantize(Decimal("0.01"))
 
 

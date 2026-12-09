@@ -4,7 +4,7 @@ from django.db.models import Count, Sum
 from django.db.models.functions import Coalesce
 
 from budget.models import Expense
-from budget.services import CATEGORY_COLORS, convert_to_usd
+from budget.services import CATEGORY_COLORS, convert_to_usd, get_usd_rate
 from destinations.models import Destination
 from itinerary.models import AIPlan
 from trips.models import Trip
@@ -113,7 +113,7 @@ def get_dashboard_destinations(user):
     return [item for _, _, item in ranked]
 
 
-def get_dashboard_overview(user):
+def get_dashboard_overview(user, trip_id=None):
     """Aggregates upcoming/current trips, budget totals, and recent expenses."""
     trips_qs = (
         Trip.objects.filter(owner=user, is_archived=False)
@@ -137,10 +137,11 @@ def get_dashboard_overview(user):
     for trip in trips_qs:
         item = _enrich_trip(trip)
         all_enriched.append(item)
-        total_budget += item["budget_usd"]
-        total_spent += item["spent_usd"]
-        if item["currency"] not in currencies_seen:
-            currencies_seen.append(item["currency"])
+        if trip_id is None or trip.id == trip_id:
+            total_budget += item["budget_usd"]
+            total_spent += item["spent_usd"]
+            if item["currency"] not in currencies_seen:
+                currencies_seen.append(item["currency"])
 
         if item["status"] == "ongoing":
             ongoing_trips.append(item)
@@ -150,13 +151,35 @@ def get_dashboard_overview(user):
             completed_trips.append(item)
 
     total_remaining = total_budget - total_spent
+    is_over_budget = total_remaining < Decimal("0.00")
+    if total_budget > Decimal("0.00"):
+        raw_pct = float((total_spent / total_budget) * Decimal("100"))
+        spent_percent = round(raw_pct, 1)
+        spent_bar_width = round(min(max(raw_pct, 0.0), 100.0), 1)
+    else:
+        spent_percent = 100.0 if total_spent > Decimal("0.00") else 0.0
+        spent_bar_width = 100.0 if total_spent > Decimal("0.00") else 0.0
+
+    bdt_rate = get_usd_rate("BDT")
+    total_budget_bdt = (total_budget * bdt_rate).quantize(Decimal("0.01"))
+    total_spent_bdt = (total_spent * bdt_rate).quantize(Decimal("0.01"))
+    total_remaining_bdt = total_budget_bdt - total_spent_bdt
+
     has_non_usd = any(c != "USD" for c in currencies_seen)
-    recent_expenses = (
-        Expense.objects.filter(trip__owner=user, trip__is_archived=False)
-        .select_related("trip")
-        .order_by("-date", "-created_at")[:8]
-    )
+    recent_qs = Expense.objects.filter(trip__owner=user, trip__is_archived=False)
+    if trip_id is not None:
+        recent_qs = recent_qs.filter(trip_id=trip_id)
+    recent_expenses = recent_qs.select_related("trip").order_by("-date", "-created_at")[:8]
     saved_destinations = get_dashboard_destinations(user)
+
+    scoped_trips = (
+        [t for t in all_enriched if t["id"] == trip_id]
+        if trip_id is not None
+        else all_enriched
+    )
+    scoped_ongoing = sum(1 for t in scoped_trips if t["status"] == "ongoing")
+    scoped_upcoming = sum(1 for t in scoped_trips if t["status"] == "upcoming")
+    scoped_completed = sum(1 for t in scoped_trips if t["status"] == "completed")
 
     return {
         "all_trips": all_enriched,
@@ -167,18 +190,27 @@ def get_dashboard_overview(user):
         "saved_destinations": saved_destinations,
         "currencies": currencies_seen,
         "has_non_usd": has_non_usd,
+        "usd_to_bdt_rate": float(bdt_rate),
         "stats": {
             "base_currency": "USD",
             "has_non_usd": has_non_usd,
-            "total_trips": len(all_enriched),
-            "ongoing_count": len(ongoing_trips),
-            "upcoming_count": len(upcoming_trips),
-            "completed_count": len(completed_trips),
+            "currencies": currencies_seen,
+            "usd_to_bdt_rate": float(bdt_rate),
+            "total_trips": len(scoped_trips),
+            "ongoing_count": scoped_ongoing,
+            "upcoming_count": scoped_upcoming,
+            "completed_count": scoped_completed,
             "total_budget": total_budget,
             "total_spent": total_spent,
             "total_remaining": total_remaining,
             "total_remaining_abs": abs(total_remaining),
-            "is_over_budget": total_remaining < Decimal("0.00"),
+            "total_budget_bdt": total_budget_bdt,
+            "total_spent_bdt": total_spent_bdt,
+            "total_remaining_bdt": total_remaining_bdt,
+            "total_remaining_bdt_abs": abs(total_remaining_bdt),
+            "spent_percent": spent_percent,
+            "spent_bar_width": spent_bar_width,
+            "is_over_budget": is_over_budget,
         },
     }
 
@@ -193,6 +225,7 @@ def get_dashboard_chart_data(user, trip_id=None):
 
     if trip_id is not None:
         expenses_qs = expenses_qs.filter(trip_id=trip_id)
+        trips_qs = trips_qs.filter(pk=trip_id)
 
     cat_totals_usd = {}
     for row in expenses_qs.values("category", "trip__currency").annotate(
