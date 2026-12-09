@@ -16,9 +16,15 @@
  *     the normal Create / Save button.
  *   - Friendly messages for empty input, quota used up and network
  *     problems. The form always keeps working by hand.
+ *   - Voice input: a "Speak" button (English or Bangla). What you say is
+ *     written into the box and then sent exactly like typed text, in
+ *     either mode. It uses the browser's own speech recognition
+ *     (Chrome / Edge), so the button only appears where that exists.
+ *     No audio is sent to our server.
  * Expected HTML (see templates/trips/trip_form.html):
  *   <div data-ai-fill data-url="...">
  *     <textarea data-ai-text>, <button data-ai-button>,
+ *     <button data-ai-mic>, <select data-ai-lang>,
  *     <p data-ai-ok hidden>, <p data-ai-error hidden>,
  *     any element with data-fill-text="..." data-refine-text="..."
  *     (its text is swapped to match the mode)
@@ -41,6 +47,8 @@
   var button = box.querySelector("[data-ai-button]");
   var okMessage = box.querySelector("[data-ai-ok]");
   var errorMessage = box.querySelector("[data-ai-error]");
+  var micButton = box.querySelector("[data-ai-mic]");
+  var langSelect = box.querySelector("[data-ai-lang]");
 
   // Plain fields that are filled by name.
   var FIELDS = [
@@ -99,6 +107,7 @@
     busy = value;
     button.disabled = value;
     textarea.disabled = value;
+    if (micButton) micButton.disabled = value;
     updateMode();
   }
 
@@ -184,5 +193,96 @@
   // Typing a destination by hand also switches the button to "Refine".
   destination.addEventListener("input", updateMode);
 
+  /* ---------------------------------------------------------------
+   * Voice input (browser speech recognition)
+   * --------------------------------------------------------------- */
+  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  var SPEECH_ERRORS = {
+    "not-allowed": "Microphone is blocked. Allow it with the lock icon in the address bar, then try again.",
+    "service-not-allowed": "Microphone is blocked. Allow it with the lock icon in the address bar, then try again.",
+    "no-speech": "I did not hear anything. Click Speak and try again.",
+    "audio-capture": "No microphone was found on this computer.",
+    "network": "Speech recognition needs an internet connection.",
+    "language-not-supported": "This browser cannot understand that language."
+  };
+
+  function initVoice() {
+    if (!Recognition || !micButton || !langSelect) return;  // buttons stay hidden
+
+    micButton.classList.remove("hidden");
+    langSelect.classList.remove("hidden");
+
+    try {  // remember the chosen language
+      var saved = localStorage.getItem("trip-ai-lang");
+      if (saved && langSelect.querySelector('option[value="' + saved + '"]')) langSelect.value = saved;
+    } catch (e) { /* storage blocked: fine */ }
+    langSelect.addEventListener("change", function () {
+      try { localStorage.setItem("trip-ai-lang", langSelect.value); } catch (e) { /* ignore */ }
+    });
+
+    var recognition = null;
+    var listening = false;
+
+    function setListening(on) {
+      listening = on;
+      micButton.setAttribute("aria-pressed", on ? "true" : "false");
+      micButton.textContent = on ? "\u25A0 Stop" : "\uD83C\uDFA4 Speak";
+      langSelect.disabled = on;
+      button.disabled = on;
+    }
+
+    micButton.addEventListener("click", function () {
+      if (listening) { recognition.stop(); return; }
+
+      var baseText = textarea.value.trim();
+      var heard = "";
+      var failed = false;
+
+      recognition = new Recognition();
+      recognition.lang = langSelect.value;
+      recognition.interimResults = true;   // show the words while you speak
+      recognition.continuous = false;      // stops by itself after a pause
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = function () {
+        setListening(true);
+        show("ok", isRefine()
+          ? "Listening… say what to change."
+          : "Listening… describe your trip.");
+      };
+
+      recognition.onresult = function (event) {
+        var text = "";
+        for (var i = 0; i < event.results.length; i++) text += event.results[i][0].transcript;
+        heard = text.trim();
+        textarea.value = (baseText ? baseText + " " : "") + heard;
+      };
+
+      recognition.onerror = function (event) {
+        if (event.error === "aborted") return;
+        failed = true;
+        show("error", SPEECH_ERRORS[event.error] || "Speech recognition failed. Please try again or type it.");
+      };
+
+      recognition.onend = function () {
+        setListening(false);
+        if (failed) return;
+        if (heard.length >= 5) {
+          send();                            // same path as clicking the main button
+        } else {
+          show("error", "I did not hear anything. Click Speak and try again.");
+        }
+      };
+
+      try {
+        recognition.start();
+      } catch (e) {
+        show("error", "Could not start the microphone. Please try again.");
+      }
+    });
+  }
+
+  initVoice();
   updateMode();
 })();
