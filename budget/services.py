@@ -12,7 +12,13 @@ from django.utils import timezone
 
 from .models import AIBudgetProposal, Expense
 
-DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3-flash-preview"
+FALLBACK_GEMINI_MODELS = (
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+)
+GEMINI_REQUEST_TIMEOUT = (10, 45)
 GEMINI_API_URL_TEMPLATE = (
     "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 )
@@ -78,7 +84,7 @@ class GeminiKeyRotator:
         if combined != self._cached_raw:
             seen = []
             for part in combined.split(","):
-                cleaned = part.strip()
+                cleaned = part.strip().strip('"').strip("'").strip()
                 if cleaned and cleaned not in seen:
                     seen.append(cleaned)
             self._keys = seen
@@ -537,83 +543,149 @@ def get_unapplied_ai_proposal(trip):
     return None
 
 
+def _get_candidate_gemini_models():
+    primary = (
+        os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+        .strip()
+        .strip('"')
+        .strip("'")
+        or DEFAULT_GEMINI_MODEL
+    )
+    models = [primary]
+    raw_fallbacks = os.getenv("GEMINI_FALLBACK_MODEL", "").strip()
+    extra = (
+        [m.strip() for m in raw_fallbacks.split(",") if m.strip()]
+        if raw_fallbacks
+        else list(FALLBACK_GEMINI_MODELS)
+    )
+    for m in extra:
+        if m and m not in models:
+            models.append(m)
+    return models
+
+
+def _build_generation_config(model_name):
+    cfg = {
+        "responseMimeType": "application/json",
+        "temperature": 0.4,
+    }
+    # Thinking-capable Gemini 3.x non-lite Flash models spend 10-30s on hidden
+    # reasoning tokens unless thinkingBudget=0 is set for structured JSON output.
+    lower = (model_name or "").lower()
+    if "gemini-3" in lower and "lite" not in lower:
+        cfg["thinkingConfig"] = {"thinkingBudget": 0}
+    return cfg
+
+
+def _extract_error_detail(resp):
+    try:
+        msg = resp.json().get("error", {}).get("message")
+        if msg:
+            return str(msg)[:300]
+    except (ValueError, AttributeError):
+        pass
+    return (resp.text or "")[:300]
+
+
 def propose_trip_budget_with_ai(trip):
     """
-    Calls Google Gemini API using round-robin key rotation + automatic failover
-    to propose itemized pricing, computes exact totals, and stores the proposal
-    in PostgreSQL.
+    Calls Google Gemini API using round-robin key rotation + automatic model
+    and key failover to propose itemized pricing, computes exact totals, and
+    stores the proposal in PostgreSQL.
     """
     ordered_keys = key_rotator.get_ordered_keys_for_request()
     if not ordered_keys:
         raise AIBudgetError(
-            "No Gemini API key configured. Add GEMINI_API_KEYS to your .env file."
+            "No Gemini API key configured. Add GEMINI_API_KEY or GEMINI_API_KEYS to your .env file."
         )
 
-    model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
-    url = GEMINI_API_URL_TEMPLATE.format(model=model)
+    models = _get_candidate_gemini_models()
     prompt = _build_budget_prompt(trip)
 
-    request_body = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "responseMimeType": "application/json",
-            "temperature": 0.4,
-        },
-    }
-
     last_error = None
-    for api_key in ordered_keys:
-        try:
-            resp = requests.post(
-                url,
-                params={"key": api_key},
-                json=request_body,
-                timeout=30,
-            )
-        except requests.RequestException as exc:
-            last_error = f"Network error contacting Gemini API: {exc}"
-            continue
+    saw_free_tier_403 = False
 
-        if resp.status_code == 200:
+    for model in models:
+        url = GEMINI_API_URL_TEMPLATE.format(model=model)
+        request_body = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": _build_generation_config(model),
+        }
+
+        all_keys_rejected_for_project = True
+        for api_key in ordered_keys:
             try:
-                raw_json_text = _extract_gemini_text(resp.json())
-                parsed = json.loads(raw_json_text)
-                normalized = _normalize_ai_proposal(parsed, trip.currency)
-                if trip.pk:
-                    proposal_obj = AIBudgetProposal.objects.create(
-                        trip=trip,
-                        currency=normalized["currency"],
-                        recommended_total_budget=_to_decimal(
-                            normalized["recommended_total_budget"]
-                        ),
-                        proposed_items_total=_to_decimal(
-                            normalized["proposed_items_total"]
-                        ),
-                        summary=normalized["summary"],
-                        categories=normalized["categories"],
-                        proposed_expenses=normalized["proposed_expenses"],
-                    )
-                    return serialize_ai_proposal(proposal_obj)
-                return {**normalized, "id": None, "is_applied": False}
-            except (ValueError, KeyError, AIBudgetError) as exc:
-                last_error = f"Failed to parse AI pricing response: {exc}"
+                resp = requests.post(
+                    url,
+                    headers={
+                        "x-goog-api-key": api_key,
+                        "Content-Type": "application/json",
+                    },
+                    json=request_body,
+                    timeout=GEMINI_REQUEST_TIMEOUT,
+                )
+            except requests.RequestException as exc:
+                all_keys_rejected_for_project = False
+                last_error = f"Network error contacting Gemini API ({model}): {exc}"
                 continue
 
-        # Retryable across key pool: rate limit (429), permission/quota (403), transient server error (500/503)
-        if resp.status_code in (403, 429, 500, 502, 503, 504):
-            try:
-                detail = resp.json().get("error", {}).get("message", resp.text[:150])
-            except ValueError:
-                detail = resp.text[:150]
-            last_error = f"Gemini HTTP {resp.status_code}: {detail}"
-            continue
+            if resp.status_code == 200:
+                try:
+                    raw_json_text = _extract_gemini_text(resp.json())
+                    parsed = json.loads(raw_json_text)
+                    normalized = _normalize_ai_proposal(parsed, trip.currency)
+                    if trip.pk:
+                        proposal_obj = AIBudgetProposal.objects.create(
+                            trip=trip,
+                            currency=normalized["currency"],
+                            recommended_total_budget=_to_decimal(
+                                normalized["recommended_total_budget"]
+                            ),
+                            proposed_items_total=_to_decimal(
+                                normalized["proposed_items_total"]
+                            ),
+                            summary=normalized["summary"],
+                            categories=normalized["categories"],
+                            proposed_expenses=normalized["proposed_expenses"],
+                        )
+                        return serialize_ai_proposal(proposal_obj)
+                    return {**normalized, "id": None, "is_applied": False}
+                except (ValueError, KeyError, AIBudgetError) as exc:
+                    all_keys_rejected_for_project = False
+                    last_error = f"Failed to parse AI pricing response ({model}): {exc}"
+                    continue
 
-        # Non-retryable client error (e.g., 400/404 bad model)
-        try:
-            detail = resp.json().get("error", {}).get("message", resp.text[:150])
-        except ValueError:
-            detail = resp.text[:150]
-        raise AIBudgetError(f"Gemini API error ({resp.status_code}): {detail}")
+            detail = _extract_error_detail(resp)
+
+            # Check if this Google Cloud project has Gemini Free Tier disabled
+            if resp.status_code == 403 and "free tier is not available" in detail.lower():
+                saw_free_tier_403 = True
+                last_error = (
+                    "Gemini HTTP 403: Your API key belongs to a Google Cloud project where "
+                    "the Gemini Free Tier is disabled. Go to https://aistudio.google.com/apikey "
+                    "and click 'Create API key in new project' (free, no billing needed), then "
+                    "put that new key in your .env file."
+                )
+                continue
+
+            all_keys_rejected_for_project = False
+
+            # Model deprecated/not found (404) or thinkingConfig rejected (400): switch immediately to next fallback model
+            if resp.status_code in (400, 404):
+                last_error = f"Gemini API error ({resp.status_code} on {model}): {detail}"
+                break
+
+            # Retryable across key pool & fallback models: rate limit (429), quota/auth (401/403), busy server (408/500/502/503/504)
+            if resp.status_code in (401, 403, 408, 429, 500, 502, 503, 504):
+                last_error = f"Gemini HTTP {resp.status_code} ({model}): {detail}"
+                continue
+
+            raise AIBudgetError(f"Gemini API error ({resp.status_code}): {detail}")
+
+        # If every configured key failed with project-level 403 "free tier not available",
+        # retrying 3 other models with the exact same disabled project keys wastes time.
+        if saw_free_tier_403 and all_keys_rejected_for_project:
+            break
 
     raise AIBudgetError(
         last_error or "All configured Gemini API keys failed or hit rate limits."
