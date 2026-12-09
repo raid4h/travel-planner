@@ -520,6 +520,72 @@ class BudgetAndExpenseTests(TestCase):
         self.assertEqual(apply_resp.data["applied_expenses_count"], 0)
         self.assertEqual(self.trip.expenses.filter(is_ai_generated=True).count(), 0)
 
+    def test_gemini_model_fallback_on_timeout_and_free_tier_403_guidance(self):
+        ai_payload = {
+            "summary": "Fallback model succeeded.",
+            "categories": [{"category": "food", "rationale": "Local meals"}],
+            "proposed_expenses": [
+                {
+                    "title": "Ramen & Izakaya",
+                    "category": "food",
+                    "amount": 320,
+                    "notes": "All days",
+                }
+            ],
+        }
+        ok_resp = MagicMock(status_code=200)
+        ok_resp.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": json.dumps(ai_payload)}]}}]
+        }
+
+        # 1. Quoted keys are stripped cleanly, and if primary model times out, fallback model succeeds
+        with patch.dict(
+            os.environ,
+            {
+                "GEMINI_API_KEY": '"quoted_free_key"',
+                "GEMINI_API_KEYS": "",
+                "GEMINI_MODEL": "gemini-3.8-flash",
+                "GEMINI_FALLBACK_MODEL": "gemini-3-flash-preview",
+            },
+        ):
+            with patch(
+                "budget.services.requests.post",
+                side_effect=[
+                    __import__("requests").Timeout("Read timed out"),
+                    ok_resp,
+                ],
+            ) as mock_post:
+                proposal = propose_trip_budget_with_ai(self.trip)
+                self.assertEqual(mock_post.call_count, 2)
+                first_call_url = mock_post.call_args_list[0].args[0]
+                second_call_url = mock_post.call_args_list[1].args[0]
+                self.assertIn("gemini-3.8-flash", first_call_url)
+                self.assertIn("gemini-3-flash-preview", second_call_url)
+                sent_header_key = mock_post.call_args_list[1].kwargs["headers"]["x-goog-api-key"]
+                self.assertEqual(sent_header_key, "quoted_free_key")
+                self.assertEqual(proposal["recommended_total_budget"], "320.00")
+
+        # 2. Project-level HTTP 403 "free tier is not available" stops fast with clear AI Studio instructions
+        disabled_403 = MagicMock(status_code=403)
+        disabled_403.json.return_value = {
+            "error": {
+                "message": "The Gemini API free tier is not available for this project. To use the Gemini API, please set up billing."
+            }
+        }
+        from .services import AIBudgetError
+
+        with patch.dict(
+            os.environ,
+            {"GEMINI_API_KEY": "bad_project_key", "GEMINI_API_KEYS": ""},
+        ):
+            with patch("budget.services.requests.post", return_value=disabled_403) as mock_403:
+                with self.assertRaises(AIBudgetError) as ctx:
+                    propose_trip_budget_with_ai(self.trip)
+                # Fails immediately after checking the key on the primary model instead of 4x retries
+                self.assertEqual(mock_403.call_count, 1)
+                self.assertIn("Create API key in new project", str(ctx.exception))
+
+
 
 
 
