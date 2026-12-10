@@ -1,5 +1,5 @@
 from django.urls import path
-from . import api_views, views
+from . import api_views, views, pdf_views
 
 app_name = "itinerary"
 
@@ -43,5 +43,11 @@ urlpatterns = [
         api_views.ReorderItineraryItemsView.as_view(),
         name="reorder-itinerary-items"
     ),
-]
 
+    # Download Itinerary PDF API
+    path(
+        "api/itineraries/<int:pk>/pdf/",
+        pdf_views.DownloadItineraryPDFView.as_view(),
+        name="download-itinerary-pdf"
+    ),
+]

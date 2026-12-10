@@ -3,29 +3,372 @@
 
 {% block content %}
 
-<div class="mx-auto max-w-5xl px-4 py-8">
+<style>
+    .planner-page {
+        max-width: 1600px;
+        margin: 0 auto;
+        padding: 28px 22px 45px;
+    }
 
-    <div class="mb-8">
-        <h1 class="text-3xl font-bold text-gray-900">
-            AI Itinerary Planner
-        </h1>
+    .planner-header {
+        margin-bottom: 24px;
+    }
 
-        <p class="mt-2 text-gray-600">
-            Generate and customize your travel itinerary using AI.
+    .planner-header h1 {
+        font-size: 30px;
+        font-weight: 800;
+        color: #172554;
+    }
+
+    .planner-header p {
+        margin-top: 6px;
+        color: #64748b;
+        font-size: 14px;
+    }
+
+    .planner-selection {
+        background: white;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 22px;
+        margin-bottom: 26px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+
+    .planner-selection label {
+        display: block;
+        margin-bottom: 9px;
+        color: #334155;
+        font-weight: 700;
+    }
+
+    .planner-selection select {
+        width: 100%;
+        padding: 12px 14px;
+        border: 1px solid #cbd5e1;
+        border-radius: 9px;
+        background: white;
+        color: #334155;
+    }
+
+    #generateBtn {
+        margin-top: 14px;
+        padding: 12px 22px;
+        border-radius: 9px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    #generateBtn:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    #statusMessage {
+        margin-top: 12px;
+        color: #64748b;
+        font-size: 13px;
+    }
+
+    /* Itinerary heading */
+
+    .itinerary-heading {
+        font-size: 24px;
+        font-weight: 800;
+        color: #172554;
+        margin-bottom: 16px;
+    }
+
+    .itinerary-toolbar {
+        margin-bottom: 20px;
+    }
+
+    .itinerary-download-btn {
+        display: inline-block;
+        padding: 11px 20px;
+        background: #16a34a;
+        color: white;
+        font-weight: 700;
+        border: none;
+        border-radius: 9px;
+        cursor: pointer;
+    }
+
+    .itinerary-download-btn:hover {
+        background: #15803d;
+    }
+
+    /* Three-column day layout */
+
+    .itinerary-days-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+        align-items: start;
+    }
+
+    .itinerary-day-card {
+        min-width: 0;
+        background: white;
+        border: 1px solid #e2e8f0;
+        border-radius: 15px;
+        padding: 15px;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+    }
+
+    .itinerary-day-title {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 18px;
+        font-weight: 800;
+        color: #1d4ed8;
+        padding-bottom: 12px;
+        margin-bottom: 12px;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    .day-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        background: #eff6ff;
+        font-size: 16px;
+    }
+
+    .day-count {
+        margin-left: auto;
+        font-size: 11px;
+        font-weight: 600;
+        color: #64748b;
+        background: #f1f5f9;
+        padding: 4px 8px;
+        border-radius: 20px;
+    }
+
+    /* Compact activity cards */
+
+    .itinerary-activity {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 11px;
+        padding: 12px;
+        margin-bottom: 10px;
+        min-width: 0;
+        transition: 0.2s ease;
+    }
+
+    .itinerary-activity:hover {
+        border-color: #bfdbfe;
+        box-shadow: 0 3px 10px rgba(37, 99, 235, 0.06);
+    }
+
+    .activity-top {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+    }
+
+    .activity-drag {
+        flex-shrink: 0;
+        color: #94a3b8;
+        font-size: 19px;
+        line-height: 1;
+        cursor: grab;
+        user-select: none;
+    }
+
+    .activity-drag:active {
+        cursor: grabbing;
+    }
+
+    .activity-main {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .activity-title {
+        font-size: 14px;
+        font-weight: 750;
+        color: #1e293b;
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+    }
+
+    .activity-time {
+        display: inline-block;
+        margin-top: 5px;
+        padding: 3px 8px;
+        background: #eff6ff;
+        color: #2563eb;
+        border-radius: 20px;
+        font-size: 11px;
+        font-weight: 600;
+    }
+
+    .activity-meta {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 7px;
+        margin-top: 10px;
+    }
+
+    .activity-meta-item {
+        min-width: 0;
+        padding: 7px;
+        border-radius: 7px;
+        background: white;
+        border: 1px solid #e2e8f0;
+    }
+
+    .activity-meta-label {
+        display: block;
+        color: #94a3b8;
+        font-size: 10px;
+        margin-bottom: 3px;
+    }
+
+    .activity-meta-value {
+        display: block;
+        color: #475569;
+        font-size: 11px;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
+
+    .activity-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+    }
+
+    .activity-details-btn,
+    .activity-edit-btn {
+        border: none;
+        border-radius: 7px;
+        padding: 7px 10px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    .activity-details-btn {
+        background: #eff6ff;
+        color: #2563eb;
+    }
+
+    .activity-edit-btn {
+        background: #2563eb;
+        color: white;
+    }
+
+    .activity-description {
+        display: none;
+        margin-top: 10px;
+        padding: 10px;
+        border-radius: 8px;
+        background: white;
+        border: 1px solid #e2e8f0;
+        color: #64748b;
+        font-size: 12px;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+    }
+
+    .activity-description.visible {
+        display: block;
+    }
+
+    /* Edit form */
+
+    .activity-edit-form {
+        display: none;
+        margin-top: 12px;
+    }
+
+    .activity-edit-form input,
+    .activity-edit-form textarea {
+        display: block;
+        width: 100%;
+        margin-bottom: 8px;
+        padding: 9px;
+        border: 1px solid #cbd5e1;
+        border-radius: 7px;
+        background: white;
+        font-size: 12px;
+    }
+
+    .activity-save-btn,
+    .activity-cancel-btn {
+        border: none;
+        border-radius: 7px;
+        padding: 8px 11px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    .activity-save-btn {
+        background: #16a34a;
+        color: white;
+    }
+
+    .activity-cancel-btn {
+        background: #64748b;
+        color: white;
+        margin-left: 5px;
+    }
+
+    /* Responsive layout */
+
+    @media (max-width: 1100px) {
+        .itinerary-days-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 650px) {
+        .planner-page {
+            padding: 22px 12px 35px;
+        }
+
+        .planner-header h1 {
+            font-size: 25px;
+        }
+
+        .planner-selection {
+            padding: 16px;
+        }
+
+        .itinerary-days-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+
+<div class="planner-page">
+
+    <div class="planner-header">
+        <h1>AI Itinerary Planner</h1>
+        <p>
+            Plan your journey smarter with your personalized
+            AI-generated itinerary.
         </p>
     </div>
 
-    <div class="rounded-xl border bg-white p-6 shadow-sm">
+    <div class="planner-selection">
 
-        <label for="tripSelect"
-               class="mb-2 block font-semibold text-gray-800">
+        <label for="tripSelect">
             Select Your Trip
         </label>
 
-        <select
-            id="tripSelect"
-            class="w-full rounded-lg border border-gray-300 p-3"
-        >
+        <select id="tripSelect">
             <option value="">Select a trip</option>
 
             {% for trip in trips %}
@@ -33,25 +376,25 @@
                     {{ trip }}
                 </option>
             {% endfor %}
-
         </select>
 
         <button
             type="button"
             id="generateBtn"
-            class="mt-4 rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white hover:bg-blue-700"
+            class="bg-blue-600 text-white hover:bg-blue-700"
         >
             Generate AI Itinerary
         </button>
 
         <p
             id="statusMessage"
-            class="mt-4 text-sm text-gray-700"
+            role="status"
+            aria-live="polite"
         ></p>
 
     </div>
 
-    <div id="itineraryResult" class="mt-8"></div>
+    <div id="itineraryResult"></div>
 
 </div>
 
@@ -60,6 +403,9 @@
 
 {% block extra_js %}
 
-<script src="{% static 'js/itinerary.js' %}?v=20261202" defer></script>
+<script
+    src="{% static 'js/itinerary.js' %}?v=20261211-compact"
+    defer
+></script>
 
 {% endblock %}
