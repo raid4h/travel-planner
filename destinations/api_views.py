@@ -25,6 +25,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.viewsets import ModelViewSet
 from .models import SavedHotel
 from .serializers import SavedHotelSerializer
+from itinerary.models import AIPlan                      # Mariam's table (we only READ it)
+from .services.itinerary_stops import build_stops        # turns her rows into map stops
 
 
 class DestinationViewSet(viewsets.ModelViewSet):
@@ -100,6 +102,29 @@ class DestinationViewSet(viewsets.ModelViewSet):
             return Response(search_hotels(lat, lon, trip))
         except HotelError as error:
             return Response({'detail': str(error)}, status=502)  # 502 = the outside service failed
+
+
+    # GET /api/destinations/itinerary-stops/?trip=3
+    # Returns the stops of the trip's newest AI itinerary, ready for the map.
+    @action(detail=False, methods=['get'], url_path='itinerary-stops')
+    def itinerary_stops(self, request):
+        trip_id = request.query_params.get('trip', '')
+        if not trip_id.isdigit():
+            return Response({'detail': 'trip is required.'}, status=400)
+ 
+        # Only the user's OWN trips: nobody can read another user's itinerary.
+        trip = Trip.objects.filter(pk=trip_id, owner=request.user).first()
+        if trip is None:
+            return Response({'detail': 'Trip not found.'}, status=404)
+ 
+        # A trip can have several AI plans (one per "Generate"); use the newest one.
+        plan = AIPlan.objects.filter(trip=trip).order_by('-created_at', '-id').first()
+        if plan is None:
+            return Response([])  # no itinerary yet: an empty list, not an error
+ 
+        # plan.items is already sorted by day_number, order (Mariam's Meta.ordering).
+        return Response(build_stops(plan.items.all(), trip))
+ 
 
 class SavedHotelViewSet(ModelViewSet):
     """

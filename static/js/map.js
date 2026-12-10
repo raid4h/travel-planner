@@ -102,11 +102,10 @@ const TripMap = (function () {
   // Built with el() (textContent), so an AI-written title cannot inject HTML.
   function stopPopup(stop) {
     const box = el('div', 'text-sm');
-    box.appendChild(el('div', 'font-bold', stop.title));
-    const details = ['Day ' + stop.day];
-    if (stop.start_time) details.push(stop.start_time);
-    if (stop.category) details.push(stop.category);
     box.appendChild(el('div', 'mt-1 text-xs text-slate-600', details.join(' · ')));
+    // Where the place is, and a short description from the AI itinerary (both optional).
+    if (stop.location) box.appendChild(el('div', 'mt-1 text-xs text-slate-500', stop.location));
+    if (stop.description) box.appendChild(el('div', 'mt-1 max-w-[220px] text-xs text-slate-500', stop.description));
     return box;
   }
 
