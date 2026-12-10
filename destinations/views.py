@@ -17,7 +17,7 @@ TRIP_DETAIL_URL = '/trips/{id}/'  # one trip's page; {id} is replaced by the tri
 # Address of Marium's "list itinerary stops" API, e.g. '/api/itinerary/items/'.
 # Leave it empty until that endpoint exists. map.js expects each stop to look like:
 # {title, day, order, latitude, longitude, start_time, category}
-ITINERARY_STOPS_URL = ''
+ITINERARY_STOPS_URL = '/api/destinations/itinerary-stops/?trip={trip_id}'
 
 
 # @login_required: a visitor who is not logged in is sent to M1's login page.
@@ -39,5 +39,5 @@ def destination_page(request):
         'trip_id': trip.pk if trip else '',             # read by destinations.js
         'trips_url': TRIPS_URL,
         'trip_url': TRIP_DETAIL_URL.format(id=trip.pk) if trip else '',
-        'stops_url': ITINERARY_STOPS_URL,
+        'stops_url': ITINERARY_STOPS_URL.format(trip_id=trip.pk) if trip else '',
     })
