@@ -50,6 +50,11 @@ REQUEST_TIMEOUT = (5, 15)  # (connect, read) seconds we wait for each server
 CACHE_DIR = Path(__file__).resolve().parent.parent / "hotel_cache"
 FRESH_SECONDS = 24 * 60 * 60
 
+# DEMO SAFETY NET: real search answers (copied from hotel_cache) that are committed to Git
+# in destinations/hotel_seed/, so EVERY teammate's laptop has them without calling Overpass.
+# They use exactly the same file format as hotel_cache.
+SEED_DIR = Path(__file__).resolve().parent.parent / "hotel_seed"
+
 LODGING_SHARE = 0.40      # part of the trip budget we assume goes to the hotel
 
 # Estimated price of ONE room for ONE night, in US dollars.
@@ -137,6 +142,15 @@ def read_saved(lat, lon):
         return None, None
 
 
+def read_seed(lat, lon):
+    """Return the elements from a committed demo file (hotel_seed/), or None if there is none."""
+    try:
+        data = json.loads((SEED_DIR / ("%s_%s.json" % (lat, lon))).read_text(encoding="utf-8"))
+        return data["elements"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def write_saved(lat, lon, elements):
     """Save an Overpass answer to disk. Failing to save must never break the search."""
     try:
@@ -172,6 +186,10 @@ def fetch_elements(lat, lon):
     saved, age = read_saved(lat, lon)
     if saved is not None and age < FRESH_SECONDS:
         return saved, False  # recent enough: no need to ask Overpass at all
+
+    seed = read_seed(lat, lon)
+    if seed is not None:
+        return seed, False   # a committed demo file exists for this place: use it, no waiting
 
     query = build_query(lat, lon)
     last_error = None
