@@ -667,6 +667,66 @@ class BudgetAndExpenseTests(TestCase):
         self.assertEqual(Expense.objects.filter(trip_id=trip_id).count(), 0)
         self.assertEqual(AIBudgetProposal.objects.filter(trip_id=trip_id).count(), 0)
 
+    def test_seed_budget_demo_command_is_idempotent_and_date_valid(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+
+        seed_user = User.objects.create_user(
+            username="cloud_demo_user",
+            email="cloud_demo@example.com",
+            password="password123",
+        )
+
+        # 1. First run creates 3 multi-currency trips (BDT, USD, EUR), 12 expenses, and 2 AI proposals
+        out1 = StringIO()
+        call_command("seed_budget_demo", username="cloud_demo@example.com", stdout=out1)
+        self.assertIn("3 trip(s) created", out1.getvalue())
+
+        seeded_trips = Trip.objects.filter(owner=seed_user)
+        self.assertEqual(seeded_trips.count(), 3)
+        self.assertEqual(
+            set(seeded_trips.values_list("currency", flat=True)),
+            {"BDT", "USD", "EUR"},
+        )
+        self.assertEqual(
+            set(t.status for t in seeded_trips),
+            {"ongoing", "upcoming", "completed"},
+        )
+        seeded_expenses = Expense.objects.filter(trip__owner=seed_user).select_related("trip")
+        self.assertEqual(seeded_expenses.count(), 12)
+        for exp in seeded_expenses:
+            exp.full_clean()
+            self.assertGreaterEqual(exp.date, exp.trip.start_date)
+            self.assertLessEqual(exp.date, exp.trip.end_date)
+
+        self.assertEqual(
+            AIBudgetProposal.objects.filter(trip__owner=seed_user).count(), 2
+        )
+
+        # 2. Running a second time is 100% idempotent (0 duplicates created)
+        out2 = StringIO()
+        call_command("seed_budget_demo", username="cloud_demo_user", stdout=out2)
+        self.assertIn("0 trip(s) created (3 existing reused)", out2.getvalue())
+        self.assertIn("0 expense(s) inserted", out2.getvalue())
+        self.assertEqual(Trip.objects.filter(owner=seed_user).count(), 3)
+        self.assertEqual(Expense.objects.filter(trip__owner=seed_user).count(), 12)
+        self.assertEqual(
+            AIBudgetProposal.objects.filter(trip__owner=seed_user).count(), 2
+        )
+
+        # 3. --reset cleanly rebuilds expenses & proposals on the existing trips
+        Expense.objects.filter(trip__owner=seed_user).first().delete()
+        self.assertEqual(Expense.objects.filter(trip__owner=seed_user).count(), 11)
+        call_command("seed_budget_demo", username="cloud_demo_user", reset=True, stdout=StringIO())
+        self.assertEqual(Expense.objects.filter(trip__owner=seed_user).count(), 12)
+
+        # 4. Unknown username raises a clear CommandError
+        with self.assertRaises(CommandError):
+            call_command("seed_budget_demo", username="nonexistent_person_xyz")
+
+
 
 
 
