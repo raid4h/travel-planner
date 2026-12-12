@@ -726,6 +726,158 @@ class BudgetAndExpenseTests(TestCase):
         with self.assertRaises(CommandError):
             call_command("seed_budget_demo", username="nonexistent_person_xyz")
 
+    def test_transaction_atomic_rollback_preserves_db_state_on_failure(self):
+        from django.db import DatabaseError
+
+        original_budget = self.trip.budget
+        manual_exp = Expense.objects.create(
+            trip=self.trip,
+            title="Manual Flight",
+            category=Expense.Category.TRANSPORT,
+            amount=Decimal("500.00"),
+            date=self.trip.start_date,
+            is_ai_generated=False,
+        )
+        old_ai_exp = Expense.objects.create(
+            trip=self.trip,
+            title="Previous AI Hotel",
+            category=Expense.Category.ACCOMMODATION,
+            amount=Decimal("700.00"),
+            date=self.trip.start_date,
+            is_ai_generated=True,
+        )
+        prop = AIBudgetProposal.objects.create(
+            trip=self.trip,
+            currency="USD",
+            recommended_total_budget=Decimal("1950.00"),
+            proposed_items_total=Decimal("1950.00"),
+            summary="Rollback verification proposal",
+            categories=[],
+            proposed_expenses=[
+                {"title": "New AI Stay", "category": "accommodation", "amount": "1950.00", "notes": ""}
+            ],
+            is_applied=False,
+        )
+
+        # Simulate a database failure right at bulk_create AFTER Trip.budget update & old AI delete
+        with patch.object(
+            Expense.objects,
+            "bulk_create",
+            side_effect=DatabaseError("Simulated mid-transaction DB failure"),
+        ):
+            with self.assertRaises(DatabaseError):
+                apply_ai_proposal(
+                    self.trip,
+                    proposal=prop,
+                    apply_budget=True,
+                    apply_expenses=True,
+                    replace_existing_ai=True,
+                )
+
+        # Entire transaction rolled back: budget unchanged, previous AI expense NOT lost, proposal still unapplied
+        self.trip.refresh_from_db()
+        prop.refresh_from_db()
+        self.assertEqual(self.trip.budget, original_budget)
+        self.assertFalse(prop.is_applied)
+        self.assertIsNone(prop.applied_at)
+        self.assertTrue(Expense.objects.filter(pk=manual_exp.pk).exists())
+        self.assertTrue(Expense.objects.filter(pk=old_ai_exp.pk).exists())
+        self.assertFalse(Expense.objects.filter(title="New AI Stay").exists())
+
+    def test_postgresql_decimal_precision_jsonb_roundtrip_and_admin_query_bound(self):
+        # 1. Exact Decimal(12,2) arithmetic in PostgreSQL ORM Sum() without float drift
+        cents_amounts = [
+            Decimal("19.99"),
+            Decimal("0.01"),
+            Decimal("333.33"),
+            Decimal("666.67"),
+            Decimal("1234.56"),
+        ]
+        Expense.objects.bulk_create(
+            [
+                Expense(
+                    trip=self.trip,
+                    title=f"Precision Row {idx}",
+                    category=Expense.Category.FOOD,
+                    amount=amt,
+                    date=self.trip.start_date,
+                )
+                for idx, amt in enumerate(cents_amounts)
+            ]
+        )
+        summary = get_trip_budget_summary(self.trip)
+        self.assertEqual(summary["total_spent"], Decimal("2254.56"))
+        self.assertEqual(summary["remaining_budget"], Decimal("745.44"))
+
+        # 2. PostgreSQL JSONB round-trip fidelity (Unicode symbols + nested structures)
+        categories_json = [
+            {"category": "food", "label": "Food", "estimated_amount": "500.50", "rationale": "Sushi & Matcha 🍵 — ৳/€/$"}
+        ]
+        items_json = [
+            {"title": "Tsukiji Breakfast 🍣", "category": "food", "amount": "500.50", "notes": "2 pax × 5 days"}
+        ]
+        prop = AIBudgetProposal.objects.create(
+            trip=self.trip,
+            currency="USD",
+            recommended_total_budget=Decimal("500.50"),
+            proposed_items_total=Decimal("500.50"),
+            summary="Unicode JSONB check",
+            categories=categories_json,
+            proposed_expenses=items_json,
+        )
+        prop_from_db = AIBudgetProposal.objects.get(pk=prop.pk)
+        self.assertEqual(prop_from_db.categories, categories_json)
+        self.assertEqual(prop_from_db.proposed_expenses, items_json)
+
+        # 3. Admin changelist uses list_select_related("trip") so 15 expenses do NOT trigger 15 extra Trip queries
+        admin_user = User.objects.create_superuser(
+            username="db_admin_tester",
+            email="admin_test@example.com",
+            password="password123",
+        )
+        today = timezone.localdate()
+        extra_trips = [
+            Trip.objects.create(
+                owner=self.user,
+                title=f"Admin Join Trip {i}",
+                destination="Seoul",
+                country="South Korea",
+                start_date=today + timedelta(days=i + 1),
+                end_date=today + timedelta(days=i + 4),
+                travelers=1,
+                budget=Decimal("500.00"),
+                currency="USD",
+            )
+            for i in range(10)
+        ]
+        Expense.objects.bulk_create(
+            [
+                Expense(
+                    trip=t,
+                    title=f"Seoul Meal {idx}",
+                    category=Expense.Category.FOOD,
+                    amount=Decimal("25.00"),
+                    date=t.start_date,
+                )
+                for idx, t in enumerate(extra_trips)
+            ]
+        )
+        self.client.force_login(admin_user)
+        with self.assertNumQueries(5):
+            # 1: session, 2: user, 3-4: counts, 5: single INNER JOIN budget_expense + trips_trip for all 15 rows
+            admin_resp = self.client.get(reverse("admin:budget_expense_changelist"))
+        self.assertEqual(admin_resp.status_code, 200)
+        self.assertContains(admin_resp, "Admin Join Trip 0")
+        self.assertContains(admin_resp, "Admin Join Trip 9")
+
+        # 4. User DELETE CASCADE removes User -> Trips -> Expenses + AIBudgetProposals in PostgreSQL
+        owner_id = self.user.id
+        self.user.delete()
+        self.assertEqual(Trip.objects.filter(owner_id=owner_id).count(), 0)
+        self.assertEqual(Expense.objects.count(), 0)
+        self.assertEqual(AIBudgetProposal.objects.count(), 0)
+
+
 
 
 
