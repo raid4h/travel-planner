@@ -316,6 +316,8 @@ class DashboardTests(TestCase):
         self.assertContains(resp, 'id="currUSD"')
         self.assertContains(resp, 'id="currBDT"')
         self.assertContains(resp, 'id="completedTripsToggle"')
+        self.assertContains(resp, 'id="ongoingTripsCarousel"')
+        self.assertContains(resp, 'id="upcomingTripsCarousel"')
 
     def test_dashboard_focus_scope_api_filters_kpis_and_charts_to_single_trip(self):
         self.client.force_login(self.user)

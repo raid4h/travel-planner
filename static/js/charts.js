@@ -349,6 +349,17 @@
       } else if (String(card.dataset.tripCardId) === String(selectedTripId)) {
         card.classList.remove("opacity-45");
         card.classList.add("ring-2", "ring-brand-500");
+        if (
+          card.parentElement &&
+          (card.parentElement.id === "upcomingTripsCarousel" ||
+            card.parentElement.id === "ongoingTripsCarousel")
+        ) {
+          card.scrollIntoView({
+            behavior: "smooth",
+            block: "nearest",
+            inline: "nearest",
+          });
+        }
       } else {
         card.classList.remove("ring-2", "ring-brand-500");
         card.classList.add("opacity-45");
@@ -437,6 +448,69 @@
       }
     });
   }
+
+  // Reusable horizontal trip carousel binder (supports both Current Trips and Upcoming Trips)
+  function bindTripCarousel(trackId, prevId, nextId, counterId) {
+    const track = document.getElementById(trackId);
+    const prevBtn = document.getElementById(prevId);
+    const nextBtn = document.getElementById(nextId);
+    const counterEl = counterId ? document.getElementById(counterId) : null;
+    if (!track) return;
+
+    const cards = track.querySelectorAll("[data-trip-card-id]");
+    const totalCards = cards.length;
+    if (!totalCards) return;
+
+    function getStep() {
+      const firstCard = cards[0];
+      return firstCard ? firstCard.getBoundingClientRect().width + 16 : 320;
+    }
+
+    function syncState() {
+      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+      if (prevBtn) {
+        prevBtn.disabled = track.scrollLeft <= 2;
+      }
+      if (nextBtn) {
+        nextBtn.disabled = track.scrollLeft >= maxScroll - 2;
+      }
+      if (counterEl && totalCards > 1) {
+        const step = getStep();
+        const currentIdx = Math.min(
+          totalCards,
+          Math.max(1, Math.round(track.scrollLeft / step) + 1)
+        );
+        counterEl.textContent = currentIdx + " / " + totalCards;
+      }
+    }
+
+    if (prevBtn) {
+      prevBtn.addEventListener("click", function () {
+        track.scrollBy({ left: -getStep(), behavior: "smooth" });
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener("click", function () {
+        track.scrollBy({ left: getStep(), behavior: "smooth" });
+      });
+    }
+    track.addEventListener("scroll", syncState, { passive: true });
+    window.addEventListener("resize", syncState);
+    syncState();
+  }
+
+  bindTripCarousel(
+    "ongoingTripsCarousel",
+    "ongoingCarouselPrev",
+    "ongoingCarouselNext",
+    "ongoingCarouselCounter"
+  );
+  bindTripCarousel(
+    "upcomingTripsCarousel",
+    "upcomingCarouselPrev",
+    "upcomingCarouselNext",
+    "upcomingCarouselCounter"
+  );
 })();
 
 // Redesigned Live Destination Weather Widget (talks to /api/destinations/<id>/weather/)
