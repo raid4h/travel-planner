@@ -5,6 +5,7 @@ from .models import AIBudgetProposal, Expense
 
 @admin.register(Expense)
 class ExpenseAdmin(admin.ModelAdmin):
+    list_select_related = ("trip",)
     list_display = (
         "title",
         "trip",
@@ -21,6 +22,7 @@ class ExpenseAdmin(admin.ModelAdmin):
 
 @admin.register(AIBudgetProposal)
 class AIBudgetProposalAdmin(admin.ModelAdmin):
+    list_select_related = ("trip",)
     list_display = (
         "trip",
         "recommended_total_budget",

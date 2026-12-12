@@ -585,6 +585,89 @@ class BudgetAndExpenseTests(TestCase):
                 self.assertEqual(mock_403.call_count, 1)
                 self.assertIn("Create API key in new project", str(ctx.exception))
 
+    def test_postgresql_check_constraints_bulk_insert_and_cascade_cleanup(self):
+        from django.db import IntegrityError, connection, transaction
+
+        # 1. PostgreSQL enforces CheckConstraint on Expense.amount > 0 even on direct ORM save()
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Expense.objects.create(
+                    trip=self.trip,
+                    title="Zero Expense",
+                    category=Expense.Category.OTHER,
+                    amount=Decimal("0.00"),
+                    date=self.trip.start_date,
+                )
+
+        # 2. PostgreSQL enforces CheckConstraints on AIBudgetProposal totals > 0
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                AIBudgetProposal.objects.create(
+                    trip=self.trip,
+                    currency="USD",
+                    recommended_total_budget=Decimal("0.00"),
+                    proposed_items_total=Decimal("100.00"),
+                )
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                AIBudgetProposal.objects.create(
+                    trip=self.trip,
+                    currency="USD",
+                    recommended_total_budget=Decimal("100.00"),
+                    proposed_items_total=Decimal("-5.00"),
+                )
+
+        # 3. Verify all 4 composite PostgreSQL indexes exist in pg_indexes
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT indexname
+                FROM pg_indexes
+                WHERE tablename IN ('budget_expense', 'budget_aibudgetproposal')
+                """
+            )
+            pg_index_names = {row[0] for row in cursor.fetchall()}
+        for expected_idx in (
+            "expense_trip_date_idx",
+            "expense_trip_category_idx",
+            "expense_trip_ai_flag_idx",
+            "ai_prop_trip_applied_idx",
+        ):
+            self.assertIn(expected_idx, pg_index_names)
+
+        # 4. apply_ai_proposal inserts all 6 items in a single PostgreSQL bulk INSERT (6 queries incl. SAVEPOINT + RELEASE)
+        prop = AIBudgetProposal.objects.create(
+            trip=self.trip,
+            currency="USD",
+            recommended_total_budget=Decimal("900.00"),
+            proposed_items_total=Decimal("900.00"),
+            summary="Batch insert test",
+            categories=[],
+            proposed_expenses=[
+                {"title": f"Item {i}", "category": "food", "amount": "150.00", "notes": ""}
+                for i in range(6)
+            ],
+        )
+        with self.assertNumQueries(6):
+            # 1: SAVEPOINT, 2: UPDATE trips_trip, 3: DELETE old AI expenses,
+            # 4: single UNNEST bulk INSERT for all 6 items, 5: UPDATE proposal, 6: RELEASE SAVEPOINT
+            created = apply_ai_proposal(
+                self.trip,
+                proposal=prop,
+                apply_budget=True,
+                apply_expenses=True,
+                replace_existing_ai=True,
+            )
+        self.assertEqual(len(created), 6)
+        self.assertEqual(self.trip.expenses.count(), 6)
+
+        # 5. ON DELETE CASCADE removes both Expense and AIBudgetProposal rows in PostgreSQL
+        trip_id = self.trip.id
+        self.trip.delete()
+        self.assertEqual(Expense.objects.filter(trip_id=trip_id).count(), 0)
+        self.assertEqual(AIBudgetProposal.objects.filter(trip_id=trip_id).count(), 0)
+
+
 
 
 
