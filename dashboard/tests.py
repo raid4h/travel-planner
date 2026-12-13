@@ -316,6 +316,8 @@ class DashboardTests(TestCase):
         self.assertContains(resp, 'id="currUSD"')
         self.assertContains(resp, 'id="currBDT"')
         self.assertContains(resp, 'id="completedTripsToggle"')
+        self.assertContains(resp, 'id="ongoingTripsCarousel"')
+        self.assertContains(resp, 'id="upcomingTripsCarousel"')
 
     def test_dashboard_focus_scope_api_filters_kpis_and_charts_to_single_trip(self):
         self.client.force_login(self.user)
@@ -337,6 +339,43 @@ class DashboardTests(TestCase):
                 payload["charts"]["trip_budget_chart"]["labels"],
                 [self.ongoing_trip.title],
             )
+
+    def test_dashboard_overview_query_count_stays_constant_as_trips_scale(self):
+        today = timezone.localdate()
+        with patch("destinations.services.currency.usd_to", return_value=122.0):
+            # Baseline query count with 2 trips (including evaluating lazy recent_expenses queryset):
+            # 1: Trips + Coalesce(Sum/Count), 2: prefetch ai_plans, 3: destinations select_related(trip), 4: recent_expenses select_related(trip)
+            with self.assertNumQueries(4):
+                base_overview = get_dashboard_overview(self.user)
+                list(base_overview["recent_expenses"])
+
+            # Add 6 more trips with expenses and AIPlan rows — ORM annotations & prefetch keep query count strictly O(1) = 4
+            for idx in range(6):
+                t = Trip.objects.create(
+                    owner=self.user,
+                    title=f"Scale Check Trip {idx}",
+                    destination="Bangkok",
+                    country="Thailand",
+                    start_date=today + timedelta(days=idx + 5),
+                    end_date=today + timedelta(days=idx + 9),
+                    travelers=2,
+                    budget=Decimal("1200.00"),
+                    currency="USD",
+                )
+                Expense.objects.create(
+                    trip=t,
+                    title=f"Street Food {idx}",
+                    category=Expense.Category.FOOD,
+                    amount=Decimal("45.00"),
+                    date=t.start_date,
+                )
+                AIPlan.objects.create(trip=t, status=AIPlan.Status.GENERATED)
+
+            with self.assertNumQueries(4):
+                scaled_overview = get_dashboard_overview(self.user)
+                recent_rows = list(scaled_overview["recent_expenses"])
+                _ = [r.trip.title for r in recent_rows]
+            self.assertEqual(scaled_overview["stats"]["total_trips"], 8)
 
 
 

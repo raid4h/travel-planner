@@ -48,6 +48,20 @@ class Expense(models.Model):
                 name="expense_amount_greater_than_zero",
             ),
         ]
+        indexes = [
+            models.Index(
+                fields=["trip", "-date", "-created_at"],
+                name="expense_trip_date_idx",
+            ),
+            models.Index(
+                fields=["trip", "category"],
+                name="expense_trip_category_idx",
+            ),
+            models.Index(
+                fields=["trip", "is_ai_generated"],
+                name="expense_trip_ai_flag_idx",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.title} - {self.amount} ({self.get_category_display()})"
@@ -98,6 +112,22 @@ class AIBudgetProposal(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(recommended_total_budget__gt=0),
+                name="ai_proposal_recommended_budget_gt_zero",
+            ),
+            models.CheckConstraint(
+                condition=Q(proposed_items_total__gt=0),
+                name="ai_proposal_items_total_gt_zero",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["trip", "is_applied", "-created_at"],
+                name="ai_prop_trip_applied_idx",
+            ),
+        ]
 
     def __str__(self):
         status_label = "Applied" if self.is_applied else "Pending"

@@ -721,6 +721,7 @@ def apply_ai_proposal(
             trip.expenses.filter(is_ai_generated=True).delete()
 
         valid_categories = {code for code, _ in Expense.Category.choices}
+        expenses_to_insert = []
         for item in proposed_expenses:
             if not isinstance(item, dict):
                 continue
@@ -731,8 +732,8 @@ def apply_ai_proposal(
             amount = _to_decimal(item.get("amount"), default="0.00")
             if not title or amount <= Decimal("0.00"):
                 continue
-            created_expenses.append(
-                Expense.objects.create(
+            expenses_to_insert.append(
+                Expense(
                     trip=trip,
                     title=title,
                     category=cat,
@@ -742,6 +743,8 @@ def apply_ai_proposal(
                     is_ai_generated=True,
                 )
             )
+        if expenses_to_insert:
+            created_expenses = Expense.objects.bulk_create(expenses_to_insert)
 
     if proposal is not None:
         proposal.is_applied = True

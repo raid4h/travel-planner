@@ -213,24 +213,210 @@
     <!-- ================= LEFT COLUMN (Col-span 8) ================= -->
     <div class="lg:col-span-8 space-y-6 min-w-0">
 
-      <!-- SECTION: Current Ongoing Trips -->
-      {% if overview.ongoing_trips %}
-      <section class="space-y-4">
-        <div class="flex items-center justify-between">
+      <!-- SECTION: Current Trips & Upcoming Trips (Side-by-side carousels when both exist, uniform card size) -->
+      {% if overview.ongoing_trips and overview.upcoming_trips %}
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+        <!-- Left Half: Current Trips Carousel (1 card per slide, exact same 1/2 width & stretched height) -->
+        <section class="flex flex-col space-y-3 min-w-0">
+          <div class="flex items-center justify-between gap-2 min-h-[28px]">
+            <h2 class="text-lg font-bold text-slate-900 whitespace-nowrap">Current Trips</h2>
+            <span class="shrink-0 px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-700">{{ overview.ongoing_trips|length }} Active</span>
+          </div>
+
+          <div
+            id="ongoingTripsCarousel"
+            data-visible-cards="1"
+            class="flex-1 flex items-stretch gap-4 overflow-x-auto scroll-smooth snap-x snap-mandatory no-scrollbar p-1 -m-1"
+          >
+            {% for item in overview.ongoing_trips %}
+            <div
+              data-trip-card-id="{{ item.id }}"
+              class="card overflow-hidden flex flex-col justify-between hover:shadow-md transition shrink-0 snap-start w-full h-full"
+            >
+              <div class="p-5">
+                <div class="flex items-center justify-between gap-2 mb-3">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Ongoing
+                  </span>
+                  <span class="px-2.5 py-0.5 rounded-md text-[11px] font-medium {% if item.itinerary_status.has_itinerary %}bg-indigo-50 text-indigo-700{% else %}bg-slate-100 text-slate-600{% endif %}">
+                    <i class="fa-solid fa-wand-magic-sparkles text-[10px] mr-1 {% if item.itinerary_status.has_itinerary %}text-indigo-500{% else %}text-slate-400{% endif %}"></i>{{ item.itinerary_status.label }}
+                  </span>
+                </div>
+
+                <h3 class="text-base font-bold text-slate-900 leading-snug truncate" title="{{ item.title }}">
+                  <a href="{% url 'trips:detail' pk=item.id %}" class="hover:text-brand-600 transition">{{ item.title }}</a>
+                </h3>
+                <p class="text-xs font-medium text-slate-500 mt-0.5 truncate">{{ item.destination }}{% if item.country %}, {{ item.country }}{% endif %}</p>
+
+                <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100">
+                  <i class="fa-regular fa-calendar text-slate-400"></i>
+                  <span>{{ item.start_date|date:"Y-m-d" }} &rarr; {{ item.end_date|date:"Y-m-d" }}</span>
+                  <span class="text-slate-300">&bull;</span>
+                  <span class="font-semibold text-slate-700">{{ item.duration_days }} Day{{ item.duration_days|pluralize }}</span>
+                </div>
+
+                <div class="mt-4 pt-4 border-t border-slate-100 space-y-2">
+                  <div class="flex justify-between items-baseline text-xs gap-2">
+                    <span class="text-slate-500 truncate">Spent: <strong class="text-slate-800">{{ item.currency }} {{ item.spent }}</strong></span>
+                    {% if item.is_over_budget %}
+                    <span class="text-red-600 font-bold shrink-0">Over: -{{ item.currency }} {{ item.remaining_abs }}</span>
+                    {% else %}
+                    <span class="text-slate-500 shrink-0">Left: <strong class="text-emerald-700 font-bold">{{ item.currency }} {{ item.remaining }}</strong></span>
+                    {% endif %}
+                  </div>
+                  <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                    <div
+                      class="h-2 rounded-full {% if item.is_over_budget %}bg-red-500{% else %}bg-emerald-500{% endif %}"
+                      style="width: {{ item.progress_bar_width }}%;"
+                    ></div>
+                  </div>
+                  <div class="flex justify-between items-baseline text-[11px] text-slate-400 gap-2">
+                    <span class="truncate">Budget: {{ item.currency }} {{ item.budget }}{% if item.currency != "USD" %} (<span class="text-slate-600">&approx; USD {{ item.budget_usd }}</span>){% endif %}</span>
+                    <span class="{% if item.is_over_budget %}text-red-600{% else %}text-emerald-600{% endif %} font-semibold shrink-0">{{ item.percent_used }}% allocated</span>
+                  </div>
+                </div>
+              </div>
+
+              {% include "dashboard/partials/trip_card_links.html" %}
+            </div>
+            {% endfor %}
+          </div>
+
+          <div class="flex items-center justify-end gap-1.5 min-h-[28px]">
+            {% if overview.ongoing_trips|length > 1 %}
+            <span id="ongoingCarouselCounter" class="text-[11px] font-semibold text-slate-400 mr-0.5">1 / {{ overview.ongoing_trips|length }}</span>
+            <button
+              type="button"
+              id="ongoingCarouselPrev"
+              aria-label="Previous current trip"
+              class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-xs transition"
+            >
+              <i class="fa-solid fa-chevron-left text-[10px]"></i>
+            </button>
+            <button
+              type="button"
+              id="ongoingCarouselNext"
+              aria-label="Next current trip"
+              class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-xs transition"
+            >
+              <i class="fa-solid fa-chevron-right text-[10px]"></i>
+            </button>
+            {% endif %}
+          </div>
+        </section>
+
+        <!-- Right Half: Upcoming Trips Carousel (1 card per slide, exact same 1/2 width & stretched height) -->
+        <section class="flex flex-col space-y-3 min-w-0">
+          <div class="flex items-center justify-between gap-2 min-h-[28px]">
+            <h2 class="text-lg font-bold text-slate-900 whitespace-nowrap">Upcoming Trips</h2>
+            <span class="shrink-0 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-brand-50 text-brand-700">{{ overview.upcoming_trips|length }} Scheduled</span>
+          </div>
+
+          <div
+            id="upcomingTripsCarousel"
+            data-visible-cards="1"
+            class="flex-1 flex items-stretch gap-4 overflow-x-auto scroll-smooth snap-x snap-mandatory no-scrollbar p-1 -m-1"
+          >
+            {% for item in overview.upcoming_trips %}
+            <div
+              data-trip-card-id="{{ item.id }}"
+              class="card overflow-hidden flex flex-col justify-between hover:shadow-md transition shrink-0 snap-start w-full h-full"
+            >
+              <div class="p-5">
+                <div class="flex items-center justify-between gap-2 mb-3">
+                  <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-brand-50 text-brand-700 border border-brand-100">
+                    {{ item.travel_style_display }}
+                  </span>
+                  <span class="px-2.5 py-0.5 rounded-md text-[11px] font-medium {% if item.itinerary_status.has_itinerary %}bg-indigo-50 text-indigo-700{% else %}bg-slate-100 text-slate-600{% endif %}">
+                    <i class="fa-solid fa-wand-magic-sparkles text-[10px] mr-1 {% if item.itinerary_status.has_itinerary %}text-indigo-500{% else %}text-slate-400{% endif %}"></i>{{ item.itinerary_status.label }}
+                  </span>
+                </div>
+
+                <h3 class="text-base font-bold text-slate-900 leading-snug truncate" title="{{ item.title }}">
+                  <a href="{% url 'trips:detail' pk=item.id %}" class="hover:text-brand-600 transition">{{ item.title }}</a>
+                </h3>
+                <p class="text-xs font-medium text-slate-500 mt-0.5 truncate">{{ item.destination }}{% if item.country %}, {{ item.country }}{% endif %}</p>
+
+                <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100">
+                  <i class="fa-regular fa-calendar text-slate-400"></i>
+                  <span>{{ item.start_date|date:"Y-m-d" }} &rarr; {{ item.end_date|date:"Y-m-d" }}</span>
+                  <span class="text-slate-300">&bull;</span>
+                  <span class="font-semibold text-slate-700">{{ item.duration_days }} Day{{ item.duration_days|pluralize }}</span>
+                </div>
+
+                <div class="mt-4 pt-4 border-t border-slate-100 space-y-2">
+                  <div class="flex justify-between items-baseline text-xs gap-2">
+                    <span class="text-slate-500 truncate">Spent: <strong class="text-slate-800">{{ item.currency }} {{ item.spent }}</strong></span>
+                    {% if item.is_over_budget %}
+                    <span class="text-red-600 font-bold shrink-0">Over: -{{ item.currency }} {{ item.remaining_abs }}</span>
+                    {% else %}
+                    <span class="text-slate-500 shrink-0">Left: <strong class="text-emerald-700 font-bold">{{ item.currency }} {{ item.remaining }}</strong></span>
+                    {% endif %}
+                  </div>
+                  <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                    <div
+                      class="h-2 rounded-full {% if item.is_over_budget %}bg-red-500{% else %}bg-brand-600{% endif %}"
+                      style="width: {{ item.progress_bar_width }}%;"
+                    ></div>
+                  </div>
+                  <div class="flex justify-between items-baseline text-[11px] text-slate-400 gap-2">
+                    <span class="truncate">Budget: {{ item.currency }} {{ item.budget }}{% if item.currency != "USD" %} (<span class="text-slate-600">&approx; USD {{ item.budget_usd }}</span>){% endif %}</span>
+                    <span class="{% if item.is_over_budget %}text-red-600{% else %}text-brand-600{% endif %} font-semibold shrink-0">{{ item.percent_used }}% allocated</span>
+                  </div>
+                </div>
+              </div>
+
+              {% include "dashboard/partials/trip_card_links.html" %}
+            </div>
+            {% endfor %}
+          </div>
+
+          <div class="flex items-center justify-end gap-1.5 min-h-[28px]">
+            {% if overview.upcoming_trips|length > 1 %}
+            <span id="upcomingCarouselCounter" class="text-[11px] font-semibold text-slate-400 mr-0.5">1 / {{ overview.upcoming_trips|length }}</span>
+            <button
+              type="button"
+              id="upcomingCarouselPrev"
+              aria-label="Previous upcoming trip"
+              class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-xs transition"
+            >
+              <i class="fa-solid fa-chevron-left text-[10px]"></i>
+            </button>
+            <button
+              type="button"
+              id="upcomingCarouselNext"
+              aria-label="Next upcoming trip"
+              class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-xs transition"
+            >
+              <i class="fa-solid fa-chevron-right text-[10px]"></i>
+            </button>
+            {% endif %}
+          </div>
+        </section>
+      </div>
+
+      {% elif overview.ongoing_trips %}
+      <!-- Only Current Trips exist (Full-width 2-card carousel + compact Plan Next Vacation banner) -->
+      <section class="space-y-3">
+        <div class="flex items-center justify-between gap-3">
           <div class="flex items-center gap-3">
             <h2 class="text-lg font-bold text-slate-900">Current Trips</h2>
             <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-700">{{ overview.ongoing_trips|length }} Active Now</span>
           </div>
-          <a href="{% url 'trips:list' %}" class="text-xs font-semibold text-brand-600 hover:text-brand-700 flex items-center gap-1 group">
-            Manage All Trips <i class="fa-solid fa-arrow-right text-[10px] group-hover:translate-x-0.5 transition-transform"></i>
+          <a href="{% url 'trips:list' %}" class="text-xs font-semibold text-brand-600 hover:text-brand-700 flex items-center gap-1">
+            Manage All Trips <i class="fa-solid fa-arrow-right text-[10px]"></i>
           </a>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div
+          id="ongoingTripsCarousel"
+          data-visible-cards="2"
+          class="flex items-stretch gap-4 overflow-x-auto scroll-smooth snap-x snap-mandatory no-scrollbar p-1 -m-1"
+        >
           {% for item in overview.ongoing_trips %}
           <div
             data-trip-card-id="{{ item.id }}"
-            class="card overflow-hidden flex flex-col justify-between hover:shadow-md transition"
+            class="card overflow-hidden flex flex-col justify-between hover:shadow-md transition shrink-0 snap-start w-full md:w-[calc(50%-0.5rem)]"
           >
             <div class="p-5">
               <div class="flex items-center justify-between gap-2 mb-3">
@@ -242,10 +428,10 @@
                 </span>
               </div>
 
-              <h3 class="text-base font-bold text-slate-900 leading-snug break-words">
+              <h3 class="text-base font-bold text-slate-900 leading-snug truncate" title="{{ item.title }}">
                 <a href="{% url 'trips:detail' pk=item.id %}" class="hover:text-brand-600 transition">{{ item.title }}</a>
               </h3>
-              <p class="text-xs font-medium text-slate-500 mt-0.5">{{ item.destination }}{% if item.country %}, {{ item.country }}{% endif %}</p>
+              <p class="text-xs font-medium text-slate-500 mt-0.5 truncate">{{ item.destination }}{% if item.country %}, {{ item.country }}{% endif %}</p>
 
               <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100">
                 <i class="fa-regular fa-calendar text-slate-400"></i>
@@ -255,12 +441,12 @@
               </div>
 
               <div class="mt-4 pt-4 border-t border-slate-100 space-y-2">
-                <div class="flex justify-between items-baseline text-xs">
-                  <span class="text-slate-500">Spent: <strong class="text-slate-800">{{ item.currency }} {{ item.spent }}</strong></span>
+                <div class="flex justify-between items-baseline text-xs gap-2">
+                  <span class="text-slate-500 truncate">Spent: <strong class="text-slate-800">{{ item.currency }} {{ item.spent }}</strong></span>
                   {% if item.is_over_budget %}
-                  <span class="text-red-600 font-bold">Over: -{{ item.currency }} {{ item.remaining_abs }}</span>
+                  <span class="text-red-600 font-bold shrink-0">Over: -{{ item.currency }} {{ item.remaining_abs }}</span>
                   {% else %}
-                  <span class="text-slate-500">Left: <strong class="text-emerald-700 font-bold">{{ item.currency }} {{ item.remaining }}</strong></span>
+                  <span class="text-slate-500 shrink-0">Left: <strong class="text-emerald-700 font-bold">{{ item.currency }} {{ item.remaining }}</strong></span>
                   {% endif %}
                 </div>
                 <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
@@ -269,9 +455,9 @@
                     style="width: {{ item.progress_bar_width }}%;"
                   ></div>
                 </div>
-                <div class="flex justify-between text-[11px] text-slate-400">
-                  <span>Budget: {{ item.currency }} {{ item.budget }}{% if item.currency != "USD" %} (<span class="text-slate-600">&approx; USD {{ item.budget_usd }}</span>){% endif %}</span>
-                  <span class="{% if item.is_over_budget %}text-red-600{% else %}text-emerald-600{% endif %} font-semibold">{{ item.percent_used }}% allocated</span>
+                <div class="flex justify-between items-baseline text-[11px] text-slate-400 gap-2">
+                  <span class="truncate">Budget: {{ item.currency }} {{ item.budget }}{% if item.currency != "USD" %} (<span class="text-slate-600">&approx; USD {{ item.budget_usd }}</span>){% endif %}</span>
+                  <span class="{% if item.is_over_budget %}text-red-600{% else %}text-emerald-600{% endif %} font-semibold shrink-0">{{ item.percent_used }}% allocated</span>
                 </div>
               </div>
             </div>
@@ -280,42 +466,83 @@
           </div>
           {% endfor %}
         </div>
+        {% if overview.ongoing_trips|length > 2 %}
+        <div class="flex items-center justify-end gap-1.5" aria-label="Current trips carousel controls">
+          <button
+            type="button"
+            id="ongoingCarouselPrev"
+            aria-label="Scroll current trips left"
+            class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-xs transition"
+          >
+            <i class="fa-solid fa-chevron-left text-[10px]"></i>
+          </button>
+          <button
+            type="button"
+            id="ongoingCarouselNext"
+            aria-label="Scroll current trips right"
+            class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-xs transition"
+          >
+            <i class="fa-solid fa-chevron-right text-[10px]"></i>
+          </button>
+        </div>
+        {% endif %}
       </section>
-      {% endif %}
 
-      <!-- SECTION: Upcoming Trips (Cards when scheduled, modern gradient banner when empty) -->
-      {% if overview.upcoming_trips %}
-      <section class="space-y-4">
-        <div class="flex items-center justify-between">
+      <div class="bg-gradient-to-r from-blue-50/80 via-indigo-50/50 to-slate-50 border border-blue-100/80 rounded-xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div class="flex items-center gap-4 text-center sm:text-left">
+          <div class="w-12 h-12 rounded-xl bg-white text-brand-600 shadow-sm border border-blue-100 flex items-center justify-center text-xl shrink-0">
+            <i class="fa-regular fa-calendar-plus"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-slate-900 text-sm sm:text-base">No upcoming trips scheduled right now</h3>
+            <p class="text-xs text-slate-500 mt-0.5">Use our Gemini AI assistant to generate a personalized itinerary and budget in seconds.</p>
+          </div>
+        </div>
+        <a
+          href="{% url 'trips:create' %}"
+          class="shrink-0 px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-semibold rounded-lg shadow-sm hover:border-slate-300 transition"
+        >
+          <i class="fa-solid fa-wand-magic-sparkles mr-1.5 text-brand-600"></i>Plan Next Vacation
+        </a>
+      </div>
+
+      {% elif overview.upcoming_trips %}
+      <!-- Only Upcoming Trips exist (Full-width 2-card carousel) -->
+      <section class="space-y-3">
+        <div class="flex items-center justify-between gap-3">
           <div class="flex items-center gap-3">
             <h2 class="text-lg font-bold text-slate-900">Upcoming Trips</h2>
             <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-brand-50 text-brand-700">{{ overview.upcoming_trips|length }} Scheduled</span>
           </div>
-          {% if not overview.ongoing_trips %}
           <a href="{% url 'trips:list' %}" class="text-xs font-semibold text-brand-600 hover:text-brand-700 flex items-center gap-1">
             Manage All Trips <i class="fa-solid fa-arrow-right text-[10px]"></i>
           </a>
-          {% endif %}
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div
+          id="upcomingTripsCarousel"
+          data-visible-cards="2"
+          class="flex items-stretch gap-4 overflow-x-auto scroll-smooth snap-x snap-mandatory no-scrollbar p-1 -m-1"
+        >
           {% for item in overview.upcoming_trips %}
           <div
             data-trip-card-id="{{ item.id }}"
-            class="card overflow-hidden flex flex-col justify-between hover:shadow-md transition"
+            class="card overflow-hidden flex flex-col justify-between hover:shadow-md transition shrink-0 snap-start w-full md:w-[calc(50%-0.5rem)]"
           >
             <div class="p-5">
               <div class="flex items-center justify-between gap-2 mb-3">
-                <span class="badge-blue">{{ item.travel_style_display }}</span>
+                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-brand-50 text-brand-700 border border-brand-100">
+                  {{ item.travel_style_display }}
+                </span>
                 <span class="px-2.5 py-0.5 rounded-md text-[11px] font-medium {% if item.itinerary_status.has_itinerary %}bg-indigo-50 text-indigo-700{% else %}bg-slate-100 text-slate-600{% endif %}">
                   <i class="fa-solid fa-wand-magic-sparkles text-[10px] mr-1 {% if item.itinerary_status.has_itinerary %}text-indigo-500{% else %}text-slate-400{% endif %}"></i>{{ item.itinerary_status.label }}
                 </span>
               </div>
 
-              <h3 class="text-base font-bold text-slate-900 leading-snug break-words">
+              <h3 class="text-base font-bold text-slate-900 leading-snug truncate" title="{{ item.title }}">
                 <a href="{% url 'trips:detail' pk=item.id %}" class="hover:text-brand-600 transition">{{ item.title }}</a>
               </h3>
-              <p class="text-xs font-medium text-slate-500 mt-0.5">{{ item.destination }}{% if item.country %}, {{ item.country }}{% endif %}</p>
+              <p class="text-xs font-medium text-slate-500 mt-0.5 truncate">{{ item.destination }}{% if item.country %}, {{ item.country }}{% endif %}</p>
 
               <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100">
                 <i class="fa-regular fa-calendar text-slate-400"></i>
@@ -325,12 +552,12 @@
               </div>
 
               <div class="mt-4 pt-4 border-t border-slate-100 space-y-2">
-                <div class="flex justify-between items-baseline text-xs">
-                  <span class="text-slate-500">Spent: <strong class="text-slate-800">{{ item.currency }} {{ item.spent }}</strong></span>
+                <div class="flex justify-between items-baseline text-xs gap-2">
+                  <span class="text-slate-500 truncate">Spent: <strong class="text-slate-800">{{ item.currency }} {{ item.spent }}</strong></span>
                   {% if item.is_over_budget %}
-                  <span class="text-red-600 font-bold">Over: -{{ item.currency }} {{ item.remaining_abs }}</span>
+                  <span class="text-red-600 font-bold shrink-0">Over: -{{ item.currency }} {{ item.remaining_abs }}</span>
                   {% else %}
-                  <span class="text-slate-500">Left: <strong class="text-emerald-700 font-bold">{{ item.currency }} {{ item.remaining }}</strong></span>
+                  <span class="text-slate-500 shrink-0">Left: <strong class="text-emerald-700 font-bold">{{ item.currency }} {{ item.remaining }}</strong></span>
                   {% endif %}
                 </div>
                 <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
@@ -339,9 +566,9 @@
                     style="width: {{ item.progress_bar_width }}%;"
                   ></div>
                 </div>
-                <div class="flex justify-between text-[11px] text-slate-400">
-                  <span>Budget: {{ item.currency }} {{ item.budget }}{% if item.currency != "USD" %} (<span class="text-slate-600">&approx; USD {{ item.budget_usd }}</span>){% endif %}</span>
-                  <span class="{% if item.is_over_budget %}text-red-600{% else %}text-brand-600{% endif %} font-semibold">{{ item.percent_used }}% allocated</span>
+                <div class="flex justify-between items-baseline text-[11px] text-slate-400 gap-2">
+                  <span class="truncate">Budget: {{ item.currency }} {{ item.budget }}{% if item.currency != "USD" %} (<span class="text-slate-600">&approx; USD {{ item.budget_usd }}</span>){% endif %}</span>
+                  <span class="{% if item.is_over_budget %}text-red-600{% else %}text-brand-600{% endif %} font-semibold shrink-0">{{ item.percent_used }}% allocated</span>
                 </div>
               </div>
             </div>
@@ -350,7 +577,28 @@
           </div>
           {% endfor %}
         </div>
+        {% if overview.upcoming_trips|length > 2 %}
+        <div class="flex items-center justify-end gap-1.5" aria-label="Upcoming trips carousel controls">
+          <button
+            type="button"
+            id="upcomingCarouselPrev"
+            aria-label="Scroll upcoming trips left"
+            class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-xs transition"
+          >
+            <i class="fa-solid fa-chevron-left text-[10px]"></i>
+          </button>
+          <button
+            type="button"
+            id="upcomingCarouselNext"
+            aria-label="Scroll upcoming trips right"
+            class="w-7 h-7 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-xs transition"
+          >
+            <i class="fa-solid fa-chevron-right text-[10px]"></i>
+          </button>
+        </div>
+        {% endif %}
       </section>
+
       {% elif overview.all_trips %}
       <div class="bg-gradient-to-r from-blue-50/80 via-indigo-50/50 to-slate-50 border border-blue-100/80 rounded-xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
         <div class="flex items-center gap-4 text-center sm:text-left">
@@ -358,7 +606,7 @@
             <i class="fa-regular fa-calendar-plus"></i>
           </div>
           <div>
-            <h3 class="font-bold text-slate-900 text-sm sm:text-base">No upcoming trips scheduled right now</h3>
+            <h3 class="font-bold text-slate-900 text-sm sm:text-base">No active or upcoming trips right now</h3>
             <p class="text-xs text-slate-500 mt-0.5">Use our Gemini AI assistant to generate a personalized itinerary and budget in seconds.</p>
           </div>
         </div>
@@ -458,30 +706,33 @@
     <div class="lg:col-span-4 space-y-6 min-w-0">
 
       <!-- WIDGET 1: Destination Weather (Modern Sky-Blue Hero + 7-Day Swipeable Outlook) -->
-      <div class="card p-5 space-y-4">
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2 shrink-0">
-            <div class="w-7 h-7 rounded-lg bg-amber-50 text-amber-500 flex items-center justify-center text-xs">
-              <i class="fa-solid fa-cloud-sun"></i>
-            </div>
-            <div>
-              <h2 class="font-bold text-slate-900 text-sm leading-tight">Destination Weather</h2>
-              <span class="sr-only">Weather forecast</span>
-            </div>
+      <div class="card p-5 space-y-3.5 overflow-hidden">
+        <div class="flex items-center gap-2">
+          <div class="w-7 h-7 rounded-lg bg-amber-50 text-amber-500 flex items-center justify-center text-xs shrink-0">
+            <i class="fa-solid fa-cloud-sun"></i>
           </div>
+          <div>
+            <h2 class="font-bold text-slate-900 text-sm leading-tight">Destination Weather</h2>
+            <span class="sr-only">Weather forecast</span>
+          </div>
+        </div>
 
-          {% if overview.saved_destinations %}
+        {% if overview.saved_destinations %}
+        <div class="relative">
           <select
             id="dashboard-weather-select"
             aria-label="Select destination for weather forecast"
-            class="max-w-[9.5rem] truncate text-xs font-medium border border-slate-200 rounded-lg px-2 py-1 text-slate-700 bg-white focus:border-brand-500 focus:outline-none"
+            class="w-full appearance-none truncate text-xs font-medium border border-slate-200 rounded-lg pl-3 pr-8 py-1.5 text-slate-700 bg-slate-50/70 hover:border-slate-300 focus:bg-white focus:border-brand-500 focus:outline-none cursor-pointer"
           >
             {% for dest in overview.saved_destinations %}
             <option value="{{ dest.id }}">{{ dest.label }}</option>
             {% endfor %}
           </select>
-          {% endif %}
+          <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-slate-400">
+            <i class="fa-solid fa-chevron-down text-[10px]"></i>
+          </div>
         </div>
+        {% endif %}
 
         {% if overview.saved_destinations %}
         <!-- Current Weather Hero Strip -->
@@ -677,5 +928,5 @@
 {% block extra_js %}
 <script src="{% static 'js/dest_utils.js' %}"></script>
 <script src="{% static 'js/weather.js' %}"></script>
-<script src="{% static 'js/charts.js' %}?v=4"></script>
+<script src="{% static 'js/charts.js' %}?v=6"></script>
 {% endblock %}
