@@ -1,4 +1,5 @@
 import logging
+from decimal import Decimal
 
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -9,7 +10,10 @@ from rest_framework.views import APIView
 
 from trips.models import Trip
 
-from .ai.services import generate_and_save_itinerary
+from .ai.services import (
+    generate_and_save_itinerary,
+    get_recommended_activities_budget,
+)
 from .models import AIPlan, ItineraryItem
 from .serializers import AIPlanSerializer, ItineraryItemSerializer
 
@@ -17,9 +21,36 @@ from .serializers import AIPlanSerializer, ItineraryItemSerializer
 logger = logging.getLogger(__name__)
 
 
-# =====================================
+def build_activities_budget_summary(ai_plan, trip):
+    recommended_budget = get_recommended_activities_budget(trip)
+
+    activity_items = ai_plan.items.filter(
+        activity_type__in=["activity", "sightseeing"]
+    )
+
+    estimated_cost = sum(
+        (item.estimated_cost for item in activity_items),
+        Decimal("0.00"),
+    )
+
+    remaining_budget = recommended_budget - estimated_cost
+
+    percentage_used = (
+        round(float((estimated_cost / recommended_budget) * 100), 1)
+        if recommended_budget > 0
+        else 0
+    )
+
+    return {
+        "currency": trip.currency,
+        "recommended": str(recommended_budget),
+        "estimated": str(estimated_cost),
+        "remaining": str(remaining_budget),
+        "percentage_used": percentage_used,
+    }
+
+
 # 1. LIST SAVED ITINERARIES
-# =====================================
 
 class AIPlanListCreateView(generics.ListAPIView):
     serializer_class = AIPlanSerializer
@@ -38,9 +69,7 @@ class AIPlanListCreateView(generics.ListAPIView):
         return queryset.order_by("-created_at")
 
 
-# =====================================
 # 2. RETRIEVE SINGLE ITINERARY
-# =====================================
 
 class AIPlanDetailView(generics.RetrieveAPIView):
     serializer_class = AIPlanSerializer
@@ -52,9 +81,7 @@ class AIPlanDetailView(generics.RetrieveAPIView):
         ).prefetch_related("items")
 
 
-# =====================================
 # 3. GENERATE AI ITINERARY
-# =====================================
 
 class GenerateItineraryView(APIView):
     permission_classes = [permissions.IsAuthenticated]
@@ -77,10 +104,16 @@ class GenerateItineraryView(APIView):
         try:
             ai_plan = generate_and_save_itinerary(trip)
 
+            activities_budget = build_activities_budget_summary(
+                ai_plan,
+                trip,
+            )
+
             return Response(
                 {
                     "message": "Itinerary generated and saved successfully.",
                     "plan": AIPlanSerializer(ai_plan).data,
+                    "activities_budget": activities_budget,
                 },
                 status=status.HTTP_201_CREATED,
             )
@@ -114,9 +147,7 @@ class GenerateItineraryView(APIView):
             )
 
 
-# =====================================
 # 4. UPDATE ACTIVITY
-# =====================================
 
 class UpdateItineraryItemView(APIView):
     permission_classes = [permissions.IsAuthenticated]
@@ -135,21 +166,24 @@ class UpdateItineraryItemView(APIView):
         )
 
         serializer.is_valid(raise_exception=True)
+        serializer.save()
 
-        serializer.save(ai_plan=item.ai_plan)
+        budget_summary = build_activities_budget_summary(
+            item.ai_plan,
+            item.ai_plan.trip,
+        )
 
         return Response(
             {
                 "message": "Activity updated successfully.",
-                "activity": serializer.data,
+                "activity": ItineraryItemSerializer(item).data,
+                "activities_budget": budget_summary,
             },
             status=status.HTTP_200_OK,
         )
 
 
-# =====================================
 # 5. REORDER ACTIVITIES
-# =====================================
 
 class ReorderItineraryItemsView(APIView):
     permission_classes = [permissions.IsAuthenticated]
@@ -202,7 +236,6 @@ class ReorderItineraryItemsView(APIView):
             order_by_id[item_id] = new_order
 
         with transaction.atomic():
-
             found_items = list(
                 ItineraryItem.objects.select_for_update().filter(
                     pk__in=ids,
@@ -221,13 +254,8 @@ class ReorderItineraryItemsView(APIView):
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
-            plan_ids = {
-                item.ai_plan_id for item in found_items
-            }
-
-            day_numbers = {
-                item.day_number for item in found_items
-            }
+            plan_ids = {item.ai_plan_id for item in found_items}
+            day_numbers = {item.day_number for item in found_items}
 
             if len(plan_ids) != 1:
                 return Response(

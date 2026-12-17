@@ -1,13 +1,14 @@
+from decimal import Decimal
 from io import BytesIO
 
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 
-from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.views import APIView
 
 from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
@@ -20,7 +21,8 @@ from reportlab.platypus import (
     PageBreak,
 )
 
-from .models import AIPlan
+from budget.models import AIBudgetProposal
+from itinerary.models import AIPlan
 
 
 class DownloadItineraryPDFView(APIView):
@@ -28,16 +30,13 @@ class DownloadItineraryPDFView(APIView):
 
     def get(self, request, pk):
         ai_plan = get_object_or_404(
-            AIPlan.objects.select_related("trip").prefetch_related("items"),
+            AIPlan.objects.prefetch_related("items"),
             pk=pk,
+            trip__owner=request.user,
         )
 
-        if ai_plan.trip.owner_id != request.user.id:
-            raise PermissionDenied(
-                "You do not have permission to download this itinerary."
-            )
-
         trip = ai_plan.trip
+        currency = (trip.currency or "BDT").upper()
 
         buffer = BytesIO()
 
@@ -53,202 +52,363 @@ class DownloadItineraryPDFView(APIView):
         styles = getSampleStyleSheet()
 
         title_style = ParagraphStyle(
-            "CustomTitle",
+            "ItineraryTitle",
             parent=styles["Title"],
-            fontSize=22,
-            leading=28,
-            textColor=colors.HexColor("#1D4ED8"),
-            spaceAfter=12,
+            fontSize=21,
+            leading=26,
+            alignment=TA_CENTER,
+            textColor=colors.HexColor("#1e3a8a"),
+            spaceAfter=8,
         )
 
-        heading_style = ParagraphStyle(
-            "DayHeading",
+        subtitle_style = ParagraphStyle(
+            "ItinerarySubtitle",
+            parent=styles["Normal"],
+            fontSize=10,
+            leading=15,
+            alignment=TA_CENTER,
+            textColor=colors.HexColor("#64748b"),
+            spaceAfter=18,
+        )
+
+        section_style = ParagraphStyle(
+            "SectionHeading",
             parent=styles["Heading2"],
-            fontSize=15,
-            textColor=colors.HexColor("#1D4ED8"),
+            fontSize=14,
+            leading=18,
+            textColor=colors.HexColor("#1d4ed8"),
             spaceBefore=14,
             spaceAfter=8,
         )
 
-        normal_style = styles["BodyText"]
+        normal_style = ParagraphStyle(
+            "ItineraryNormal",
+            parent=styles["Normal"],
+            fontSize=9,
+            leading=13,
+        )
+
+        small_style = ParagraphStyle(
+            "SmallText",
+            parent=styles["Normal"],
+            fontSize=8,
+            leading=11,
+            textColor=colors.HexColor("#475569"),
+        )
+
+        def money(value):
+            amount = Decimal(str(value or "0"))
+            return f"{currency} {amount:,.2f}"
 
         story = []
 
-        # Trip title
+        # =================================
+        # TITLE AND TRIP INFORMATION
+        # =================================
+
         story.append(
-            Paragraph("Your Travel Itinerary", title_style)
+            Paragraph("TRAVEL ITINERARY", title_style)
         )
 
         story.append(
             Paragraph(
-                f"<b>Trip:</b> {trip.title}",
-                normal_style,
+                f"{trip.destination}, {trip.country}",
+                subtitle_style,
             )
         )
 
-        story.append(Spacer(1, 8))
+        trip_data = [
+            ["Trip Duration", f"{trip.duration_days} Days"],
+            ["Travelers", str(trip.travelers)],
+            ["Start Date", str(trip.start_date)],
+            ["End Date", str(trip.end_date)],
+            ["Currency", currency],
+        ]
 
-        # Destination
-        destination = getattr(trip, "destination", "")
+        trip_table = Table(
+            trip_data,
+            colWidths=[45 * mm, 115 * mm],
+        )
 
-        if destination:
+        trip_table.setStyle(
+            TableStyle([
+                ("BACKGROUND", (0, 0), (0, -1),
+                 colors.HexColor("#eff6ff")),
+                ("TEXTCOLOR", (0, 0), (0, -1),
+                 colors.HexColor("#1e40af")),
+                ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
+                ("FONTSIZE", (0, 0), (-1, -1), 9),
+                ("GRID", (0, 0), (-1, -1), 0.4,
+                 colors.HexColor("#cbd5e1")),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 9),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+                ("TOPPADDING", (0, 0), (-1, -1), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+            ])
+        )
+
+        story.append(trip_table)
+        story.append(Spacer(1, 12))
+
+        # =================================
+        # ACTIVITIES BUDGET FROM MEMBER 4
+        # =================================
+
+        proposal = (
+            AIBudgetProposal.objects
+            .filter(trip=trip)
+            .first()
+        )
+
+        recommended_activities_budget = None
+
+        if (
+            proposal
+            and (proposal.currency or "").upper() == currency
+        ):
+            for category in proposal.categories or []:
+                if category.get("category") == "activities":
+                    try:
+                        recommended_activities_budget = Decimal(
+                            str(category.get("estimated_amount", "0"))
+                        )
+                    except (ValueError, TypeError):
+                        recommended_activities_budget = None
+
+                    break
+
+        activity_items = [
+            item
+            for item in ai_plan.items.all()
+            if item.activity_type in ["activity", "sightseeing"]
+        ]
+
+        activities_estimated = sum(
+            (
+                Decimal(str(item.estimated_cost or "0"))
+                for item in activity_items
+            ),
+            Decimal("0.00"),
+        )
+
+        story.append(
+            Paragraph(
+                "Recommended Activities Budget",
+                section_style,
+            )
+        )
+
+        if recommended_activities_budget is not None:
+            remaining_budget = (
+                recommended_activities_budget - activities_estimated
+            )
+
+            budget_data = [
+                ["Recommended Budget",
+                 money(recommended_activities_budget)],
+                ["Estimated Activities Cost",
+                 money(activities_estimated)],
+                ["Remaining Budget",
+                 money(remaining_budget)],
+            ]
+
+            budget_table = Table(
+                budget_data,
+                colWidths=[85 * mm, 75 * mm],
+            )
+
+            budget_table.setStyle(
+                TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, -1),
+                     colors.HexColor("#f0fdf4")),
+                    ("TEXTCOLOR", (0, 0), (-1, -1),
+                     colors.HexColor("#166534")),
+                    ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 9),
+                    ("GRID", (0, 0), (-1, -1), 0.4,
+                     colors.HexColor("#bbf7d0")),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 9),
+                    ("TOPPADDING", (0, 0), (-1, -1), 8),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ])
+            )
+
+            story.append(budget_table)
+
             story.append(
                 Paragraph(
-                    f"<b>Destination:</b> {destination}",
+                    "This recommendation covers sightseeing and "
+                    "activity costs only. Food, transport and other "
+                    "budget categories are separate.",
+                    small_style,
+                )
+            )
+
+        else:
+            story.append(
+                Paragraph(
+                    "No matching Activities budget recommendation "
+                    "was found.",
                     normal_style,
                 )
             )
 
-        # Trip duration
-        duration = getattr(trip, "duration_days", "")
+        story.append(Spacer(1, 12))
 
-        if duration:
-            story.append(
-                Paragraph(
-                    f"<b>Duration:</b> {duration} days",
-                    normal_style,
-                )
-            )
+        # =================================
+        # DAILY ITINERARY
+        # =================================
 
-        story.append(Spacer(1, 15))
+        story.append(
+            Paragraph("Day-by-Day Activities", section_style)
+        )
 
-        # Activities grouped by day
-        items = list(
-            ai_plan.items.all().order_by(
-                "day_number",
-                "order",
+        all_items = list(ai_plan.items.all())
+
+        all_items.sort(
+            key=lambda item: (
+                item.day_number,
+                item.order,
             )
         )
 
         grouped_days = {}
 
-        for item in items:
-            grouped_days.setdefault(
-                item.day_number,
-                [],
-            ).append(item)
+        for item in all_items:
+            grouped_days.setdefault(item.day_number, []).append(item)
 
-        total_cost = sum(
-            (item.estimated_cost for item in items),
-            start=0,
+        total_itinerary_cost = sum(
+            (
+                Decimal(str(item.estimated_cost or "0"))
+                for item in all_items
+            ),
+            Decimal("0.00"),
         )
 
-        for day_number, activities in grouped_days.items():
-
+        for day_number in sorted(grouped_days):
             story.append(
                 Paragraph(
                     f"Day {day_number}",
-                    heading_style,
+                    section_style,
                 )
             )
 
-            table_data = [
-                [
-                    "Time",
-                    "Activity",
-                    "Location",
-                    "Estimated Cost",
-                ]
-            ]
+            table_data = [[
+                "Time",
+                "Activity",
+                "Type",
+                "Location",
+                "Estimated Cost",
+            ]]
 
-            for activity in activities:
+            for item in grouped_days[day_number]:
+                table_data.append([
+                    Paragraph(
+                        str(item.time_block or "-"),
+                        small_style,
+                    ),
+                    Paragraph(
+                        str(item.title or "-"),
+                        normal_style,
+                    ),
+                    Paragraph(
+                        str(item.activity_type or "-").title(),
+                        small_style,
+                    ),
+                    Paragraph(
+                        str(item.location or "-"),
+                        small_style,
+                    ),
+                    money(item.estimated_cost),
+                ])
 
                 table_data.append([
                     Paragraph(
-                        str(activity.time_block),
-                        normal_style,
+                        f"<b>Details:</b> {item.description or '-'}",
+                        small_style,
                     ),
-                    Paragraph(
-                        f"<b>{activity.title}</b><br/>"
-                        f"{activity.description}",
-                        normal_style,
-                    ),
-                    Paragraph(
-                        activity.location or "-",
-                        normal_style,
-                    ),
-                    str(activity.estimated_cost),
+                    "",
+                    "",
+                    "",
+                    "",
                 ])
 
             activity_table = Table(
                 table_data,
                 colWidths=[
-                    25 * mm,
-                    75 * mm,
-                    40 * mm,
-                    30 * mm,
+                    22 * mm,
+                    42 * mm,
+                    24 * mm,
+                    35 * mm,
+                    37 * mm,
                 ],
                 repeatRows=1,
             )
 
             activity_table.setStyle(
                 TableStyle([
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (-1, 0),
-                        colors.HexColor("#1D4ED8"),
-                    ),
-                    (
-                        "TEXTCOLOR",
-                        (0, 0),
-                        (-1, 0),
-                        colors.white,
-                    ),
-                    (
-                        "FONTNAME",
-                        (0, 0),
-                        (-1, 0),
-                        "Helvetica-Bold",
-                    ),
-                    (
-                        "GRID",
-                        (0, 0),
-                        (-1, -1),
-                        0.5,
-                        colors.HexColor("#D1D5DB"),
-                    ),
-                    (
-                        "VALIGN",
-                        (0, 0),
-                        (-1, -1),
-                        "TOP",
-                    ),
-                    (
-                        "PADDING",
-                        (0, 0),
-                        (-1, -1),
-                        7,
-                    ),
-                    (
-                        "BACKGROUND",
-                        (0, 1),
-                        (-1, -1),
-                        colors.HexColor("#F9FAFB"),
-                    ),
+                    ("BACKGROUND", (0, 0), (-1, 0),
+                     colors.HexColor("#1e40af")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0),
+                     colors.white),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 8),
+                    ("GRID", (0, 0), (-1, -1), 0.4,
+                     colors.HexColor("#cbd5e1")),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                    ("TOPPADDING", (0, 0), (-1, -1), 6),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                    ("SPAN", (0, 2), (-1, 2)),
                 ])
             )
 
             story.append(activity_table)
-            story.append(Spacer(1, 12))
+            story.append(Spacer(1, 8))
 
-        # Total estimated cost
-        story.append(Spacer(1, 10))
+        # =================================
+        # TOTAL ITINERARY COST
+        # =================================
 
         story.append(
             Paragraph(
-                f"<b>Total Estimated Cost: {total_cost}</b>",
-                styles["Heading2"],
+                "Overall Estimated Itinerary Cost",
+                section_style,
             )
         )
 
+        story.append(
+            Paragraph(
+                f"<b>{money(total_itinerary_cost)}</b>",
+                normal_style,
+            )
+        )
+
+        story.append(
+            Spacer(1, 20)
+        )
+
+        story.append(
+            Paragraph(
+                "Generated by Travel Planner",
+                subtitle_style,
+            )
+        )
+
+        # =================================
+        # BUILD PDF RESPONSE
+        # =================================
+
         document.build(story)
 
-        pdf = buffer.getvalue()
-        buffer.close()
+        buffer.seek(0)
 
         response = HttpResponse(
-            pdf,
+            buffer.getvalue(),
             content_type="application/pdf",
         )
 
