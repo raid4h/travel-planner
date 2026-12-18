@@ -77,7 +77,6 @@ document.addEventListener("DOMContentLoaded", function () {
 
             if (plans.length > 0) {
                 currentPlan = plans[0];
-
                 displayItinerary(currentPlan);
 
                 statusMessage.textContent =
@@ -115,7 +114,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     // =================================
-    // 4. AUTO LOAD AFTER PAGE RETURN
+    // 4. AUTO LOAD
     // =================================
 
     if (tripSelect.value) {
@@ -172,6 +171,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
             currentPlan = data.plan;
 
+            if (
+                currentPlan &&
+                !currentPlan.activities_budget &&
+                data.activities_budget
+            ) {
+                currentPlan.activities_budget = data.activities_budget;
+            }
+
             displayItinerary(currentPlan);
 
             statusMessage.textContent =
@@ -188,7 +195,256 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     // =================================
-    // 6. DISPLAY ITINERARY
+    // 6. CURRENCY FORMATTING
+    // =================================
+
+    function getCurrency(plan) {
+        if (plan?.activities_budget?.currency) {
+            return plan.activities_budget.currency;
+        }
+
+        const selectedOption =
+            tripSelect.options[tripSelect.selectedIndex];
+
+        return (
+            selectedOption?.dataset?.currency ||
+            "BDT"
+        ).toUpperCase();
+    }
+
+    function formatMoney(amount, currency) {
+        const value = Number(amount ?? 0);
+
+        if (!Number.isFinite(value)) {
+            return `${currency} 0.00`;
+        }
+
+        try {
+            return new Intl.NumberFormat("en", {
+                style: "currency",
+                currency: currency,
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            }).format(value);
+        } catch (error) {
+            return `${currency} ${value.toFixed(2)}`;
+        }
+    }
+
+    // =================================
+    // 7. CREATE ELEMENT
+    // =================================
+
+    function createElement(tag, className, text) {
+        const element = document.createElement(tag);
+
+        if (className) {
+            element.className = className;
+        }
+
+        if (text !== undefined && text !== null) {
+            element.textContent = text;
+        }
+
+        return element;
+    }
+
+    // =================================
+    // 8. ACTIVITIES BUDGET SUMMARY
+    // =================================
+
+    function renderActivitiesBudget(plan, currency) {
+        const budget = plan.activities_budget;
+
+        if (!budget) {
+            return null;
+        }
+
+        const recommended = Number(budget.recommended ?? 0);
+        const estimated = Number(budget.estimated ?? 0);
+        const remaining = Number(budget.remaining ?? 0);
+
+        const percentage = Math.max(
+            0,
+            Math.min(
+                100,
+                Number(budget.percentage_used ?? 0)
+            )
+        );
+
+        const card = createElement(
+            "section",
+            "activities-budget-summary"
+        );
+
+        card.style.cssText = `
+            background: #f0fdf4;
+            border: 1px solid #bbf7d0;
+            border-radius: 14px;
+            padding: 20px;
+            margin: 18px 0 24px;
+        `;
+
+        const heading = createElement(
+            "h3",
+            "",
+            "Recommended Activities Budget"
+        );
+
+        heading.style.cssText = `
+            font-size: 19px;
+            font-weight: 700;
+            color: #166534;
+            margin: 0 0 16px;
+        `;
+
+        card.appendChild(heading);
+
+        const description = createElement(
+            "p",
+            "",
+            "Based on Member 4's AI Budget Proposal"
+        );
+
+        description.style.cssText = `
+            font-size: 13px;
+            color: #4b5563;
+            margin: 0 0 16px;
+        `;
+
+        card.appendChild(description);
+
+        const grid = createElement("div", "");
+
+        grid.style.cssText = `
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 12px;
+        `;
+
+        const budgetItems = [
+            {
+                label: "Recommended Budget",
+                value: formatMoney(recommended, currency)
+            },
+            {
+                label: "Estimated Activities Cost",
+                value: formatMoney(estimated, currency)
+            },
+            {
+                label: "Remaining Budget",
+                value: formatMoney(remaining, currency)
+            }
+        ];
+
+        budgetItems.forEach(function (item) {
+            const box = createElement("div", "");
+
+            box.style.cssText = `
+                background: white;
+                border-radius: 10px;
+                padding: 14px;
+            `;
+
+            const label = createElement(
+                "p",
+                "",
+                item.label
+            );
+
+            label.style.cssText = `
+                color: #6b7280;
+                font-size: 12px;
+                margin: 0 0 8px;
+            `;
+
+            const value = createElement(
+                "p",
+                "",
+                item.value
+            );
+
+            value.style.cssText = `
+                color: #111827;
+                font-size: 17px;
+                font-weight: 700;
+                margin: 0;
+                overflow-wrap: anywhere;
+            `;
+
+            box.appendChild(label);
+            box.appendChild(value);
+            grid.appendChild(box);
+        });
+
+        card.appendChild(grid);
+
+        const progressArea = createElement("div", "");
+
+        progressArea.style.cssText = `
+            margin-top: 18px;
+        `;
+
+        const progressLabel = createElement(
+            "p",
+            "",
+            `Activities budget used: ${percentage.toFixed(1)}%`
+        );
+
+        progressLabel.style.cssText = `
+            font-size: 13px;
+            font-weight: 600;
+            color: #166534;
+            margin: 0 0 8px;
+        `;
+
+        const progressBackground = createElement("div", "");
+
+        progressBackground.style.cssText = `
+            width: 100%;
+            height: 10px;
+            background: #dcfce7;
+            border-radius: 20px;
+            overflow: hidden;
+        `;
+
+        const progressBar = createElement("div", "");
+
+        progressBar.style.cssText = `
+            width: ${percentage}%;
+            height: 100%;
+            background: #16a34a;
+            border-radius: 20px;
+            transition: width 0.3s ease;
+        `;
+
+        progressBackground.appendChild(progressBar);
+
+        progressArea.appendChild(progressLabel);
+        progressArea.appendChild(progressBackground);
+
+        card.appendChild(progressArea);
+
+        const note = createElement(
+            "p",
+            "",
+            "This budget covers sightseeing and activity costs only. Food, transport and other categories are separate."
+        );
+
+        note.style.cssText = `
+            font-size: 12px;
+            color: #4b5563;
+            line-height: 1.6;
+            margin: 14px 0 0;
+        `;
+
+        card.appendChild(note);
+
+        return card;
+    }
+
+    // =================================
+    // 9. DISPLAY ITINERARY
     // =================================
 
     function displayItinerary(plan) {
@@ -208,26 +464,37 @@ document.addEventListener("DOMContentLoaded", function () {
             return Number(a.order ?? 0) - Number(b.order ?? 0);
         });
 
-        // Heading
+        const currency = getCurrency(plan);
 
-        const heading = document.createElement("h2");
-        heading.className = "itinerary-heading";
-        heading.textContent = "Your AI Generated Itinerary";
+        const heading = createElement(
+            "h2",
+            "itinerary-heading",
+            "Your AI Generated Itinerary"
+        );
 
         itineraryResult.appendChild(heading);
 
-        // =================================
-        // 7. PDF DOWNLOAD
-        // =================================
+        const budgetSummary = renderActivitiesBudget(
+            plan,
+            currency
+        );
 
-        const toolbar = document.createElement("div");
-        toolbar.className = "itinerary-toolbar";
+        if (budgetSummary) {
+            itineraryResult.appendChild(budgetSummary);
+        }
 
-        const downloadButton = document.createElement("button");
+        const toolbar = createElement(
+            "div",
+            "itinerary-toolbar"
+        );
+
+        const downloadButton = createElement(
+            "button",
+            "itinerary-download-btn",
+            "Download Itinerary PDF"
+        );
 
         downloadButton.type = "button";
-        downloadButton.textContent = "Download Itinerary PDF";
-        downloadButton.className = "itinerary-download-btn";
 
         downloadButton.addEventListener("click", function () {
             if (!plan.id) {
@@ -244,10 +511,6 @@ document.addEventListener("DOMContentLoaded", function () {
         toolbar.appendChild(downloadButton);
         itineraryResult.appendChild(toolbar);
 
-        // =================================
-        // 8. GROUP ACTIVITIES BY DAY
-        // =================================
-
         const groupedDays = {};
 
         plan.items.forEach(function (item) {
@@ -258,10 +521,10 @@ document.addEventListener("DOMContentLoaded", function () {
             groupedDays[item.day_number].push(item);
         });
 
-        // Three-column grid container
-
-        const daysGrid = document.createElement("div");
-        daysGrid.className = "itinerary-days-grid";
+        const daysGrid = createElement(
+            "div",
+            "itinerary-days-grid"
+        );
 
         itineraryResult.appendChild(daysGrid);
 
@@ -274,27 +537,33 @@ document.addEventListener("DOMContentLoaded", function () {
                         Number(b.order ?? 0);
                 });
 
-                // =================================
-                // 9. DAY CARD
-                // =================================
+                const daySection = createElement(
+                    "section",
+                    "itinerary-day-card"
+                );
 
-                const daySection = document.createElement("section");
-                daySection.className = "itinerary-day-card";
+                const dayTitle = createElement(
+                    "h3",
+                    "itinerary-day-title"
+                );
 
-                const dayTitle = document.createElement("h3");
-                dayTitle.className = "itinerary-day-title";
+                const dayIcon = createElement(
+                    "span",
+                    "day-icon",
+                    "✈"
+                );
 
-                const dayIcon = document.createElement("span");
-                dayIcon.className = "day-icon";
-                dayIcon.textContent = "✈";
+                const dayName = createElement(
+                    "span",
+                    "",
+                    "Day " + dayNumber
+                );
 
-                const dayName = document.createElement("span");
-                dayName.textContent = "Day " + dayNumber;
-
-                const dayCount = document.createElement("span");
-                dayCount.className = "day-count";
-                dayCount.textContent =
-                    groupedDays[dayNumber].length + " Activities";
+                const dayCount = createElement(
+                    "span",
+                    "day-count",
+                    groupedDays[dayNumber].length + " Activities"
+                );
 
                 dayTitle.appendChild(dayIcon);
                 dayTitle.appendChild(dayName);
@@ -303,44 +572,51 @@ document.addEventListener("DOMContentLoaded", function () {
                 daySection.appendChild(dayTitle);
 
                 let draggedCard = null;
-
-                // =================================
-                // 10. ACTIVITY CARDS
-                // =================================
+                // Activity cards
 
                 groupedDays[dayNumber].forEach(function (activity) {
 
-                    const card = document.createElement("div");
-                    card.className = "itinerary-activity";
+                    const card = createElement(
+                        "div",
+                        "itinerary-activity"
+                    );
+
                     card.dataset.activityId = activity.id;
 
                     // Top row
 
-                    const top = document.createElement("div");
-                    top.className = "activity-top";
+                    const top = createElement(
+                        "div",
+                        "activity-top"
+                    );
 
-                    // Drag handle
+                    const dragHandle = createElement(
+                        "span",
+                        "activity-drag",
+                        "⠿"
+                    );
 
-                    const dragHandle = document.createElement("span");
-                    dragHandle.className = "activity-drag";
-                    dragHandle.textContent = "⠿";
                     dragHandle.title = "Drag to reorder";
                     dragHandle.draggable = true;
 
                     top.appendChild(dragHandle);
 
-                    // Main activity information
+                    const main = createElement(
+                        "div",
+                        "activity-main"
+                    );
 
-                    const main = document.createElement("div");
-                    main.className = "activity-main";
+                    const title = createElement(
+                        "h4",
+                        "activity-title",
+                        activity.title || "Untitled Activity"
+                    );
 
-                    const title = document.createElement("h4");
-                    title.className = "activity-title";
-                    title.textContent = activity.title || "Untitled Activity";
-
-                    const time = document.createElement("span");
-                    time.className = "activity-time";
-                    time.textContent = activity.time_block || "Time not specified";
+                    const time = createElement(
+                        "span",
+                        "activity-time",
+                        activity.time_block || "Time not specified"
+                    );
 
                     main.appendChild(title);
                     main.appendChild(time);
@@ -348,36 +624,70 @@ document.addEventListener("DOMContentLoaded", function () {
                     top.appendChild(main);
                     card.appendChild(top);
 
+                    // Activity type
+
+                    const typeLabel = createElement(
+                        "span",
+                        "activity-type-label",
+                        getActivityTypeLabel(activity.activity_type)
+                    );
+
+                    typeLabel.style.cssText = `
+                        display: inline-block;
+                        margin: 8px 0;
+                        padding: 4px 10px;
+                        border-radius: 20px;
+                        background: #eff6ff;
+                        color: #1d4ed8;
+                        font-size: 11px;
+                        font-weight: 600;
+                    `;
+
+                    card.appendChild(typeLabel);
+
                     // Location and cost
 
-                    const meta = document.createElement("div");
-                    meta.className = "activity-meta";
+                    const meta = createElement(
+                        "div",
+                        "activity-meta"
+                    );
 
-                    const locationBox = document.createElement("div");
-                    locationBox.className = "activity-meta-item";
+                    const locationBox = createElement(
+                        "div",
+                        "activity-meta-item"
+                    );
 
-                    const locationLabel = document.createElement("span");
-                    locationLabel.className = "activity-meta-label";
-                    locationLabel.textContent = "LOCATION";
+                    const locationLabel = createElement(
+                        "span",
+                        "activity-meta-label",
+                        "LOCATION"
+                    );
 
-                    const locationValue = document.createElement("span");
-                    locationValue.className = "activity-meta-value";
-                    locationValue.textContent = activity.location || "Not specified";
+                    const locationValue = createElement(
+                        "span",
+                        "activity-meta-value",
+                        activity.location || "Not specified"
+                    );
 
                     locationBox.appendChild(locationLabel);
                     locationBox.appendChild(locationValue);
 
-                    const costBox = document.createElement("div");
-                    costBox.className = "activity-meta-item";
+                    const costBox = createElement(
+                        "div",
+                        "activity-meta-item"
+                    );
 
-                    const costLabel = document.createElement("span");
-                    costLabel.className = "activity-meta-label";
-                    costLabel.textContent = "ESTIMATED COST";
+                    const costLabel = createElement(
+                        "span",
+                        "activity-meta-label",
+                        "ESTIMATED COST"
+                    );
 
-                    const costValue = document.createElement("span");
-                    costValue.className = "activity-meta-value";
-                    costValue.textContent =
-                        Number(activity.estimated_cost ?? 0).toFixed(2);
+                    const costValue = createElement(
+                        "span",
+                        "activity-meta-value",
+                        formatMoney(activity.estimated_cost, currency)
+                    );
 
                     costBox.appendChild(costLabel);
                     costBox.appendChild(costValue);
@@ -387,24 +697,30 @@ document.addEventListener("DOMContentLoaded", function () {
 
                     card.appendChild(meta);
 
-                    // Description - hidden initially
+                    // Description
 
-                    const description = document.createElement("div");
-                    description.className = "activity-description";
-                    description.textContent =
-                        activity.description || "No description available.";
+                    const description = createElement(
+                        "div",
+                        "activity-description",
+                        activity.description || "No description available."
+                    );
 
                     card.appendChild(description);
 
                     // Action buttons
 
-                    const actions = document.createElement("div");
-                    actions.className = "activity-actions";
+                    const actions = createElement(
+                        "div",
+                        "activity-actions"
+                    );
 
-                    const detailsButton = document.createElement("button");
+                    const detailsButton = createElement(
+                        "button",
+                        "activity-details-btn",
+                        "View Details"
+                    );
+
                     detailsButton.type = "button";
-                    detailsButton.className = "activity-details-btn";
-                    detailsButton.textContent = "View Details";
 
                     detailsButton.addEventListener("click", function () {
                         const isVisible =
@@ -414,10 +730,13 @@ document.addEventListener("DOMContentLoaded", function () {
                             isVisible ? "Hide Details" : "View Details";
                     });
 
-                    const editButton = document.createElement("button");
+                    const editButton = createElement(
+                        "button",
+                        "activity-edit-btn",
+                        "Edit"
+                    );
+
                     editButton.type = "button";
-                    editButton.className = "activity-edit-btn";
-                    editButton.textContent = "Edit";
 
                     actions.appendChild(detailsButton);
                     actions.appendChild(editButton);
@@ -425,159 +744,181 @@ document.addEventListener("DOMContentLoaded", function () {
                     card.appendChild(actions);
 
                     // =================================
-                    // 11. DRAG AND DROP
+                    // DRAG AND DROP
                     // =================================
 
-                    dragHandle.addEventListener("dragstart", function (event) {
-                        draggedCard = card;
+                    dragHandle.addEventListener(
+                        "dragstart",
+                        function (event) {
+                            draggedCard = card;
 
-                        event.dataTransfer.effectAllowed = "move";
+                            event.dataTransfer.effectAllowed = "move";
 
-                        event.dataTransfer.setData(
-                            "text/plain",
-                            String(activity.id)
-                        );
-
-                        card.style.opacity = "0.5";
-                    });
-
-                    dragHandle.addEventListener("dragend", function () {
-                        card.style.opacity = "1";
-                        draggedCard = null;
-                    });
-
-                    card.addEventListener("dragover", function (event) {
-                        event.preventDefault();
-                        event.dataTransfer.dropEffect = "move";
-                    });
-
-                    // =================================
-                    // 12. SAVE REORDER
-                    // =================================
-
-                    card.addEventListener("drop", async function (event) {
-                        event.preventDefault();
-
-                        if (!draggedCard || draggedCard === card) {
-                            return;
-                        }
-
-                        const originalCards = Array.from(
-                            daySection.querySelectorAll("[data-activity-id]")
-                        );
-
-                        const originalOrder = originalCards.map(function (element) {
-                            return Number(element.dataset.activityId);
-                        });
-
-                        const rect = card.getBoundingClientRect();
-
-                        const insertAfter =
-                            event.clientY > rect.top + rect.height / 2;
-
-                        if (insertAfter) {
-                            card.after(draggedCard);
-                        } else {
-                            card.before(draggedCard);
-                        }
-
-                        const dayCards = Array.from(
-                            daySection.querySelectorAll("[data-activity-id]")
-                        );
-
-                        const items = dayCards.map(function (element, index) {
-                            return {
-                                id: Number(element.dataset.activityId),
-                                order: index
-                            };
-                        });
-
-                        try {
-                            statusMessage.textContent =
-                                "Saving new activity order...";
-
-                            const response = await fetch(
-                                "/api/itinerary-items/reorder/",
-                                {
-                                    method: "POST",
-                                    headers: {
-                                        "Content-Type": "application/json",
-                                        "X-CSRFToken": getCookie("csrftoken")
-                                    },
-                                    credentials: "same-origin",
-                                    body: JSON.stringify({
-                                        items: items
-                                    })
-                                }
+                            event.dataTransfer.setData(
+                                "text/plain",
+                                String(activity.id)
                             );
 
-                            const data = await response.json();
+                            card.style.opacity = "0.5";
+                        }
+                    );
 
-                            if (!response.ok) {
-                                throw new Error(
-                                    data.error ||
-                                    data.detail ||
-                                    "Failed to reorder activities."
-                                );
+                    dragHandle.addEventListener(
+                        "dragend",
+                        function () {
+                            card.style.opacity = "1";
+                            draggedCard = null;
+                        }
+                    );
+
+                    card.addEventListener(
+                        "dragover",
+                        function (event) {
+                            event.preventDefault();
+                            event.dataTransfer.dropEffect = "move";
+                        }
+                    );
+
+                    // Save reorder
+
+                    card.addEventListener(
+                        "drop",
+                        async function (event) {
+                            event.preventDefault();
+
+                            if (!draggedCard || draggedCard === card) {
+                                return;
                             }
 
-                            const orderMap = new Map(
-                                items.map(item => [item.id, item.order])
+                            const originalCards = Array.from(
+                                daySection.querySelectorAll(
+                                    "[data-activity-id]"
+                                )
                             );
 
-                            plan.items.forEach(function (item) {
-                                const id = Number(item.id);
+                            const originalOrder = originalCards.map(
+                                element =>
+                                    Number(element.dataset.activityId)
+                            );
 
-                                if (orderMap.has(id)) {
-                                    item.order = orderMap.get(id);
+                            const rect = card.getBoundingClientRect();
+
+                            const insertAfter =
+                                event.clientY > rect.top + rect.height / 2;
+
+                            if (insertAfter) {
+                                card.after(draggedCard);
+                            } else {
+                                card.before(draggedCard);
+                            }
+
+                            const dayCards = Array.from(
+                                daySection.querySelectorAll(
+                                    "[data-activity-id]"
+                                )
+                            );
+
+                            const items = dayCards.map(
+                                function (element, index) {
+                                    return {
+                                        id: Number(element.dataset.activityId),
+                                        order: index
+                                    };
                                 }
-                            });
+                            );
 
-                            plan.items.sort(function (a, b) {
-                                const dayDifference =
-                                    Number(a.day_number) -
-                                    Number(b.day_number);
+                            try {
+                                statusMessage.textContent =
+                                    "Saving new activity order...";
 
-                                if (dayDifference !== 0) {
-                                    return dayDifference;
-                                }
-
-                                return Number(a.order ?? 0) -
-                                    Number(b.order ?? 0);
-                            });
-
-                            statusMessage.textContent =
-                                "Activities reordered successfully!";
-
-                        } catch (error) {
-                            console.error("Reorder Error:", error);
-                            statusMessage.textContent = error.message;
-
-                            const cardMap = new Map();
-
-                            originalCards.forEach(function (element) {
-                                cardMap.set(
-                                    Number(element.dataset.activityId),
-                                    element
+                                const response = await fetch(
+                                    "/api/itinerary-items/reorder/",
+                                    {
+                                        method: "POST",
+                                        headers: {
+                                            "Content-Type": "application/json",
+                                            "X-CSRFToken": getCookie("csrftoken")
+                                        },
+                                        credentials: "same-origin",
+                                        body: JSON.stringify({
+                                            items: items
+                                        })
+                                    }
                                 );
-                            });
 
-                            originalOrder.forEach(function (id) {
-                                const element = cardMap.get(id);
+                                const data = await response.json();
 
-                                if (element) {
-                                    daySection.appendChild(element);
+                                if (!response.ok) {
+                                    throw new Error(
+                                        data.error ||
+                                        data.detail ||
+                                        "Failed to reorder activities."
+                                    );
                                 }
-                            });
+
+                                const orderMap = new Map(
+                                    items.map(item => [
+                                        item.id,
+                                        item.order
+                                    ])
+                                );
+
+                                plan.items.forEach(function (item) {
+                                    const id = Number(item.id);
+
+                                    if (orderMap.has(id)) {
+                                        item.order = orderMap.get(id);
+                                    }
+                                });
+
+                                plan.items.sort(function (a, b) {
+                                    const dayDifference =
+                                        Number(a.day_number) -
+                                        Number(b.day_number);
+
+                                    if (dayDifference !== 0) {
+                                        return dayDifference;
+                                    }
+
+                                    return Number(a.order ?? 0) -
+                                        Number(b.order ?? 0);
+                                });
+
+                                statusMessage.textContent =
+                                    "Activities reordered successfully!";
+
+                            } catch (error) {
+                                console.error("Reorder Error:", error);
+                                statusMessage.textContent = error.message;
+
+                                const cardMap = new Map();
+
+                                originalCards.forEach(function (element) {
+                                    cardMap.set(
+                                        Number(element.dataset.activityId),
+                                        element
+                                    );
+                                });
+
+                                originalOrder.forEach(function (id) {
+                                    const element = cardMap.get(id);
+
+                                    if (element) {
+                                        daySection.appendChild(element);
+                                    }
+                                });
+                            }
                         }
-                    });
+                    );
 
                     // =================================
-                    // 13. EDIT FORM
+                    // EDIT FORM
                     // =================================
 
-                    const editForm = document.createElement("form");
-                    editForm.className = "activity-edit-form";
+                    const editForm = createElement(
+                        "form",
+                        "activity-edit-form"
+                    );
 
                     const titleInput = createInput(
                         "text",
@@ -606,15 +947,21 @@ document.addEventListener("DOMContentLoaded", function () {
                     costInput.min = "0";
                     costInput.step = "0.01";
 
-                    const saveButton = document.createElement("button");
-                    saveButton.type = "submit";
-                    saveButton.className = "activity-save-btn";
-                    saveButton.textContent = "Save Changes";
+                    const saveButton = createElement(
+                        "button",
+                        "activity-save-btn",
+                        "Save Changes"
+                    );
 
-                    const cancelButton = document.createElement("button");
+                    saveButton.type = "submit";
+
+                    const cancelButton = createElement(
+                        "button",
+                        "activity-cancel-btn",
+                        "Cancel"
+                    );
+
                     cancelButton.type = "button";
-                    cancelButton.className = "activity-cancel-btn";
-                    cancelButton.textContent = "Cancel";
 
                     editForm.appendChild(titleInput);
                     editForm.appendChild(descriptionInput);
@@ -633,89 +980,112 @@ document.addEventListener("DOMContentLoaded", function () {
                         editForm.style.display = "none";
                         actions.style.display = "flex";
                     });
-
                     // =================================
-                    // 14. UPDATE ACTIVITY
+                    // UPDATE ACTIVITY
                     // =================================
 
-                    editForm.addEventListener("submit", async function (event) {
-                        event.preventDefault();
+                    editForm.addEventListener(
+                        "submit",
+                        async function (event) {
+                            event.preventDefault();
 
-                        const newTitle = titleInput.value.trim();
-                        const newDescription = descriptionInput.value.trim();
-                        const newLocation = locationInput.value.trim();
-                        const newCost = Number(costInput.value);
+                            const newTitle = titleInput.value.trim();
+                            const newDescription =
+                                descriptionInput.value.trim();
 
-                        if (
-                            !newTitle ||
-                            !newDescription ||
-                            !newLocation ||
-                            costInput.value.trim() === "" ||
-                            !Number.isFinite(newCost) ||
-                            newCost < 0
-                        ) {
-                            statusMessage.textContent =
-                                "Please enter valid activity information.";
-                            return;
-                        }
+                            const newLocation = locationInput.value.trim();
+                            const newCost = Number(costInput.value);
 
-                        if (!activity.id) {
-                            statusMessage.textContent =
-                                "Activity ID is missing.";
-                            return;
-                        }
+                            if (
+                                !newTitle ||
+                                !newDescription ||
+                                !newLocation ||
+                                costInput.value.trim() === "" ||
+                                !Number.isFinite(newCost) ||
+                                newCost < 0
+                            ) {
+                                statusMessage.textContent =
+                                    "Please enter valid activity information.";
 
-                        saveButton.disabled = true;
-                        saveButton.textContent = "Saving...";
-
-                        try {
-                            const response = await fetch(
-                                `/api/itinerary-items/${activity.id}/`,
-                                {
-                                    method: "PUT",
-                                    headers: {
-                                        "Content-Type": "application/json",
-                                        "X-CSRFToken": getCookie("csrftoken")
-                                    },
-                                    credentials: "same-origin",
-                                    body: JSON.stringify({
-                                        title: newTitle,
-                                        description: newDescription,
-                                        location: newLocation,
-                                        estimated_cost: newCost
-                                    })
-                                }
-                            );
-
-                            const data = await response.json();
-
-                            if (!response.ok) {
-                                throw new Error(
-                                    data.detail ||
-                                    data.error ||
-                                    JSON.stringify(data) ||
-                                    "Failed to update activity."
-                                );
+                                return;
                             }
 
-                            activity.title = newTitle;
-                            activity.description = newDescription;
-                            activity.location = newLocation;
-                            activity.estimated_cost = newCost;
+                            if (!activity.id) {
+                                statusMessage.textContent =
+                                    "Activity ID is missing.";
 
-                            displayItinerary(plan);
+                                return;
+                            }
 
-                            statusMessage.textContent =
-                                "Activity updated successfully!";
+                            saveButton.disabled = true;
+                            saveButton.textContent = "Saving...";
 
-                        } catch (error) {
-                            console.error("Activity Update Error:", error);
-                            statusMessage.textContent = error.message;
+                            try {
+                                const response = await fetch(
+                                    `/api/itinerary-items/${activity.id}/`,
+                                    {
+                                        method: "PUT",
+                                        headers: {
+                                            "Content-Type": "application/json",
+                                            "X-CSRFToken": getCookie("csrftoken")
+                                        },
+                                        credentials: "same-origin",
+                                        body: JSON.stringify({
+                                            title: newTitle,
+                                            description: newDescription,
+                                            location: newLocation,
+                                            estimated_cost: newCost
+                                        })
+                                    }
+                                );
 
-                            saveButton.disabled = false;
-                            saveButton.textContent = "Save Changes";
+                                const data = await response.json();
+
+                                if (!response.ok) {
+                                    const errorMessage =
+                                        data.estimated_cost ||
+                                        data.detail ||
+                                        data.error ||
+                                        "Failed to update activity.";
+
+                                    throw new Error(
+                                        Array.isArray(errorMessage)
+                                            ? errorMessage.join(" ")
+                                            : errorMessage
+                                    );
+                                }
+
+                                activity.title = newTitle;
+                                activity.description = newDescription;
+                                activity.location = newLocation;
+                                activity.estimated_cost = newCost;
+
+                                // Use updated summary returned by backend.
+                                if (data.activities_budget) {
+                                    plan.activities_budget =
+                                        data.activities_budget;
+                                } else {
+                                    updateActivitiesBudget(plan);
+                                }
+
+                                displayItinerary(plan);
+
+                                statusMessage.textContent =
+                                    "Activity updated successfully!";
+
+                            } catch (error) {
+                                console.error(
+                                    "Activity Update Error:",
+                                    error
+                                );
+
+                                statusMessage.textContent = error.message;
+
+                                saveButton.disabled = false;
+                                saveButton.textContent = "Save Changes";
+                            }
                         }
-                    });
+                    );
 
                     card.appendChild(editForm);
                     daySection.appendChild(card);
@@ -726,7 +1096,61 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     // =================================
-    // 15. CREATE FORM INPUTS
+    // 10. UPDATE BUDGET SUMMARY
+    // =================================
+
+    function updateActivitiesBudget(plan) {
+        if (!plan?.activities_budget || !Array.isArray(plan.items)) {
+            return;
+        }
+
+        const budget = plan.activities_budget;
+
+        const recommended = Number(budget.recommended ?? 0);
+
+        const estimated = plan.items
+            .filter(item =>
+                ["activity", "sightseeing"].includes(
+                    String(item.activity_type || "").toLowerCase()
+                )
+            )
+            .reduce(
+                (total, item) =>
+                    total + Number(item.estimated_cost ?? 0),
+                0
+            );
+
+        const remaining = recommended - estimated;
+
+        budget.estimated = estimated.toFixed(2);
+        budget.remaining = remaining.toFixed(2);
+
+        budget.percentage_used = recommended > 0
+            ? Number(((estimated / recommended) * 100).toFixed(1))
+            : 0;
+    }
+
+    // =================================
+    // 11. ACTIVITY TYPE LABEL
+    // =================================
+
+    function getActivityTypeLabel(type) {
+        const labels = {
+            food: "Food",
+            sightseeing: "Sightseeing",
+            activity: "Activity",
+            transport: "Transport",
+            rest: "Rest",
+            other: "Other"
+        };
+
+        const normalized = String(type || "other").toLowerCase();
+
+        return labels[normalized] || "Other";
+    }
+
+    // =================================
+    // 12. CREATE FORM INPUTS
     // =================================
 
     function createInput(type, placeholder, value) {
@@ -748,7 +1172,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     // =================================
-    // 16. GET CSRF TOKEN
+    // 13. GET CSRF TOKEN
     // =================================
 
     function getCookie(name) {
@@ -766,5 +1190,4 @@ document.addEventListener("DOMContentLoaded", function () {
 
         return "";
     }
-
 });
