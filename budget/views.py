@@ -17,6 +17,7 @@ from .services import (
     get_trip_budget_summary,
     get_unapplied_ai_proposal,
     set_trip_budget,
+    sync_itinerary_to_budget_expenses,
 )
 
 
@@ -65,13 +66,15 @@ def expense_list(request, trip_id):
         return auth_redirect
 
     trip = get_object_or_404(Trip, pk=trip_id, owner=request.user)
+    itinerary_sync = sync_itinerary_to_budget_expenses(trip)
+
     user_trips = Trip.objects.filter(
         Q(is_archived=False) | Q(pk=trip.pk),
         owner=request.user,
     ).order_by("start_date")
 
     selected_category = request.GET.get("category", "").strip()
-    expenses_qs = trip.expenses.all()
+    expenses_qs = trip.expenses.select_related("itinerary_item").all()
     valid_categories = {code for code, _ in Expense.Category.choices}
     if selected_category in valid_categories:
         expenses_qs = expenses_qs.filter(category=selected_category)
@@ -90,6 +93,7 @@ def expense_list(request, trip_id):
             "trip": trip,
             "user_trips": user_trips,
             "summary": summary,
+            "itinerary_sync": itinerary_sync,
             "saved_ai_proposal": saved_ai_proposal,
             "expenses": expenses_qs,
             "selected_category": selected_category,

@@ -5,7 +5,7 @@ from .models import AIBudgetProposal, Expense
 
 @admin.register(Expense)
 class ExpenseAdmin(admin.ModelAdmin):
-    list_select_related = ("trip",)
+    list_select_related = ("trip", "itinerary_item")
     list_display = (
         "title",
         "trip",
@@ -13,6 +13,7 @@ class ExpenseAdmin(admin.ModelAdmin):
         "amount",
         "date",
         "is_ai_generated",
+        "itinerary_item",
         "created_at",
     )
     list_filter = ("category", "is_ai_generated", "date")

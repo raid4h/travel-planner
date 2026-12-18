@@ -2,6 +2,7 @@ import json
 import os
 import re
 import threading
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
 import requests
@@ -30,6 +31,15 @@ CATEGORY_COLORS = {
     Expense.Category.ACTIVITIES: "#10b981",
     Expense.Category.SHOPPING: "#ec4899",
     Expense.Category.OTHER: "#6b7280",
+}
+
+ITINERARY_ACTIVITY_TO_EXPENSE_CATEGORY = {
+    "food": Expense.Category.FOOD,
+    "transport": Expense.Category.TRANSPORT,
+    "activity": Expense.Category.ACTIVITIES,
+    "sightseeing": Expense.Category.ACTIVITIES,
+    "rest": Expense.Category.OTHER,
+    "other": Expense.Category.OTHER,
 }
 
 # Offline fallback rates (units per 1 USD) used only if the live exchange-rate API is unreachable
@@ -181,6 +191,10 @@ def get_all_trips_budget_overview(user, status_filter="all"):
 
     valid_filters = ("all", "ongoing", "upcoming", "completed", "archived")
     current_filter = status_filter if status_filter in valid_filters else "all"
+
+    # Auto-sync any generated AI Itinerary items category-wise into Expense before aggregating
+    for user_trip in Trip.objects.filter(owner=user):
+        sync_itinerary_to_budget_expenses(user_trip)
 
     all_user_trips = (
         Trip.objects.filter(owner=user)
@@ -386,13 +400,13 @@ def _build_budget_prompt(trip):
     existing_budget_hint = (
         f"The traveler currently has a target budget of {trip.budget} {trip.currency}."
         if trip.budget and trip.budget > 0
-        else "The traveler has not set a target budget yet; estimate a realistic budget from the itemized costs."
+        else "The traveler has not set a target budget yet; estimate a realistic overall budget from the 6 category allocations."
     )
     notes_hint = f"Additional traveler notes: {trip.notes}" if trip.notes else ""
     category_codes = "|".join(code for code, _ in Expense.Category.choices)
     category_list = ", ".join(code for code, _ in Expense.Category.choices)
 
-    return f"""You are a travel cost estimation specialist. Estimate realistic itemized trip expenses tailored to the trip details below.
+    return f"""You are a travel budget estimation specialist. Recommend a realistic overall trip budget broken down strictly across the 6 expense categories below (do NOT generate a day-by-day itinerary or list individual places).
 
 Trip details:
 - Title: {trip.title}
@@ -407,28 +421,21 @@ Trip details:
 
 Return ONLY valid JSON matching this schema (replace angle-bracket placeholders with realistic values):
 {{
-  "summary": "<brief overview of the pricing rationale>",
+  "summary": "<brief overview of the recommended budget allocation>",
   "categories": [
     {{
       "category": "{category_codes}",
+      "estimated_amount": <positive_number>,
       "rationale": "<short note explaining local pricing for this category>"
-    }}
-  ],
-  "proposed_expenses": [
-    {{
-      "title": "<specific realistic expense item name>",
-      "category": "{category_codes}",
-      "amount": <positive_number>,
-      "notes": "<unit cost breakdown by nights, days, or travelers>"
     }}
   ]
 }}
 
 Rules:
-1. Estimate every expense amount dynamically in {trip.currency} based on destination cost of living, trip duration, traveler count, travel style, and interests.
-2. Every item in proposed_expenses must have a positive numeric amount.
+1. Estimate each category's estimated_amount dynamically in {trip.currency} based on destination cost of living, trip duration ({trip.duration_days} days), traveler count ({trip.travelers}), travel style, and interests.
+2. Return all 6 categories ({category_list}), each with a positive numeric estimated_amount > 0 (especially "activities", which downstream AI Itinerary planning uses as its Activities budget cap).
 3. Category values MUST strictly be one of: {category_list}.
-4. Include as many realistic proposed_expenses as needed to cover the trip's key costs without using placeholder names.
+4. Do NOT include a day-by-day schedule or individual activity itinerary items.
 """
 
 
@@ -458,8 +465,9 @@ def _normalize_ai_proposal(data, currency):
 
     valid_categories = dict(Expense.Category.choices)
     normalized_expenses = []
-    category_totals = {}
+    item_category_totals = {}
 
+    # Backwards-compatible parsing if legacy payloads include proposed_expenses
     for item in data.get("proposed_expenses") or []:
         if not isinstance(item, dict):
             continue
@@ -470,7 +478,7 @@ def _normalize_ai_proposal(data, currency):
         amount = _to_decimal(item.get("amount"), default="0.00")
         if not title or amount <= Decimal("0.00"):
             continue
-        category_totals[cat] = category_totals.get(cat, Decimal("0.00")) + amount
+        item_category_totals[cat] = item_category_totals.get(cat, Decimal("0.00")) + amount
         normalized_expenses.append(
             {
                 "title": title,
@@ -481,16 +489,56 @@ def _normalize_ai_proposal(data, currency):
             }
         )
 
-    if not normalized_expenses:
-        raise AIBudgetError("AI did not return valid proposed expense items.")
-
+    direct_category_totals = {}
     category_rationales = {}
     for cat_item in data.get("categories") or []:
         if not isinstance(cat_item, dict):
             continue
         cat = str(cat_item.get("category") or "").strip().lower()
-        if cat in valid_categories and cat not in category_rationales:
+        if cat not in valid_categories:
+            continue
+        if cat not in category_rationales:
             category_rationales[cat] = str(cat_item.get("rationale") or "").strip()[:300]
+        est_raw = (
+            cat_item.get("estimated_amount")
+            if cat_item.get("estimated_amount") is not None
+            else cat_item.get("amount")
+        )
+        est_amount = _to_decimal(est_raw, default="0.00")
+        if est_amount > Decimal("0.00"):
+            direct_category_totals[cat] = (
+                direct_category_totals.get(cat, Decimal("0.00")) + est_amount
+            )
+
+    # Prefer item sums when legacy proposed_expenses exist; otherwise use direct category estimates
+    category_totals = (
+        dict(item_category_totals) if normalized_expenses else dict(direct_category_totals)
+    )
+    if normalized_expenses:
+        for cat_code, direct_amt in direct_category_totals.items():
+            if cat_code not in category_totals:
+                category_totals[cat_code] = direct_amt
+
+    if not category_totals:
+        raise AIBudgetError("AI did not return valid category budget allocations.")
+
+    # Guarantee a positive "activities" allocation on category-only proposals so
+    # Member 3's AI Itinerary planner always finds a valid recommended Activities budget.
+    preliminary_sum = sum(category_totals.values(), Decimal("0.00"))
+    if (
+        not normalized_expenses
+        and category_totals.get(Expense.Category.ACTIVITIES, Decimal("0.00"))
+        <= Decimal("0.00")
+    ):
+        fallback_act = max(
+            (preliminary_sum * Decimal("0.15")).quantize(Decimal("0.01")),
+            Decimal("10.00"),
+        )
+        category_totals[Expense.Category.ACTIVITIES] = fallback_act
+        if Expense.Category.ACTIVITIES not in category_rationales:
+            category_rationales[Expense.Category.ACTIVITIES] = (
+                "Recommended allocation for sightseeing and trip activities."
+            )
 
     normalized_categories = []
     for cat_code, cat_label in Expense.Category.choices:
@@ -506,14 +554,14 @@ def _normalize_ai_proposal(data, currency):
             }
         )
 
-    expenses_sum = sum(category_totals.values(), Decimal("0.00"))
+    total_recommended = sum(category_totals.values(), Decimal("0.00"))
 
     return {
         "currency": currency,
-        "recommended_total_budget": str(expenses_sum),
-        "proposed_items_total": str(expenses_sum),
+        "recommended_total_budget": str(total_recommended),
+        "proposed_items_total": str(total_recommended),
         "summary": str(
-            data.get("summary") or "AI-estimated budget based on your trip details."
+            data.get("summary") or "AI-recommended budget allocation across categories."
         ).strip(),
         "categories": normalized_categories,
         "proposed_expenses": normalized_expenses,
@@ -718,7 +766,9 @@ def apply_ai_proposal(
     created_expenses = []
     if proposed_expenses:
         if replace_existing_ai:
-            trip.expenses.filter(is_ai_generated=True).delete()
+            trip.expenses.filter(
+                is_ai_generated=True, itinerary_item__isnull=True
+            ).delete()
 
         valid_categories = {code for code, _ in Expense.Category.choices}
         expenses_to_insert = []
@@ -752,4 +802,160 @@ def apply_ai_proposal(
         proposal.save(update_fields=["is_applied", "applied_at"])
 
     return created_expenses
+
+
+def map_itinerary_type_to_category(activity_type):
+    """Maps Member 3's ItineraryItem.activity_type to Member 4's Expense.Category."""
+    key = str(activity_type or "other").strip().lower()
+    return ITINERARY_ACTIVITY_TO_EXPENSE_CATEGORY.get(key, Expense.Category.OTHER)
+
+
+def _build_itinerary_expense_notes(item):
+    parts = [f"Day {item.day_number} ({item.time_block})"]
+    if item.location and item.location.strip():
+        parts.append(item.location.strip())
+    if item.description and item.description.strip():
+        parts.append(item.description.strip())
+    return " • ".join(parts)[:500]
+
+
+@transaction.atomic
+def sync_itinerary_to_budget_expenses(trip):
+    """
+    Calls the latest generated AI Itinerary (Member 3's AIPlan / ItineraryItem)
+    for `trip` and saves/updates priced items (estimated_cost > 0) category-wise
+    in PostgreSQL `budget_expense`, skipping free (0.00) items and preserving
+    all user-created manual expenses.
+    """
+    from itinerary.models import AIPlan
+
+    if not trip or not trip.pk:
+        return {
+            "has_itinerary": False,
+            "ai_plan_id": None,
+            "created_count": 0,
+            "updated_count": 0,
+            "removed_count": 0,
+            "synced_total_items": 0,
+            "category_totals": {},
+        }
+
+    latest_plan = (
+        trip.ai_plans.filter(status=AIPlan.Status.GENERATED)
+        .prefetch_related("items")
+        .order_by("-created_at", "-id")
+        .first()
+    )
+
+    if latest_plan is None:
+        removed, _ = trip.expenses.filter(itinerary_item__isnull=False).delete()
+        return {
+            "has_itinerary": False,
+            "ai_plan_id": None,
+            "created_count": 0,
+            "updated_count": 0,
+            "removed_count": removed,
+            "synced_total_items": 0,
+            "category_totals": {},
+        }
+
+    plan_items = list(latest_plan.items.all())
+    priced_items = []
+    category_totals = {}
+
+    for item in plan_items:
+        amount = _to_decimal(item.estimated_cost, default="0.00")
+        if amount <= Decimal("0.00"):
+            continue
+        mapped_cat = map_itinerary_type_to_category(item.activity_type)
+        day_offset = max(int(item.day_number or 1) - 1, 0)
+        raw_date = trip.start_date + timedelta(days=day_offset)
+        clamped_date = min(max(raw_date, trip.start_date), trip.end_date)
+        title = (item.title or "").strip()[:150] or f"Day {item.day_number} Activity"
+        notes = _build_itinerary_expense_notes(item)
+
+        priced_items.append(
+            {
+                "item": item,
+                "title": title,
+                "category": mapped_cat,
+                "amount": amount,
+                "date": clamped_date,
+                "notes": notes,
+            }
+        )
+        category_totals[mapped_cat] = (
+            category_totals.get(mapped_cat, Decimal("0.00")) + amount
+        )
+
+    active_item_ids = {entry["item"].id for entry in priced_items}
+
+    # Remove expenses linked to older regenerated AIPlans or items edited down to 0.00
+    stale_qs = trip.expenses.filter(itinerary_item__isnull=False)
+    if active_item_ids:
+        stale_qs = stale_qs.exclude(itinerary_item_id__in=active_item_ids)
+    removed_count, _ = stale_qs.delete()
+
+    existing_by_item_id = {
+        exp.itinerary_item_id: exp
+        for exp in trip.expenses.filter(itinerary_item_id__in=active_item_ids)
+    }
+
+    to_create = []
+    to_update = []
+    now = timezone.now()
+
+    for entry in priced_items:
+        item_id = entry["item"].id
+        existing = existing_by_item_id.get(item_id)
+        if existing is None:
+            to_create.append(
+                Expense(
+                    trip=trip,
+                    itinerary_item=entry["item"],
+                    title=entry["title"],
+                    category=entry["category"],
+                    amount=entry["amount"],
+                    date=entry["date"],
+                    notes=entry["notes"],
+                    is_ai_generated=True,
+                )
+            )
+        else:
+            changed = (
+                existing.title != entry["title"]
+                or existing.category != entry["category"]
+                or existing.amount != entry["amount"]
+                or existing.date != entry["date"]
+                or existing.notes != entry["notes"]
+                or not existing.is_ai_generated
+            )
+            if changed:
+                existing.title = entry["title"]
+                existing.category = entry["category"]
+                existing.amount = entry["amount"]
+                existing.date = entry["date"]
+                existing.notes = entry["notes"]
+                existing.is_ai_generated = True
+                existing.updated_at = now
+                to_update.append(existing)
+
+    if to_create:
+        Expense.objects.bulk_create(to_create)
+    if to_update:
+        Expense.objects.bulk_update(
+            to_update,
+            ["title", "category", "amount", "date", "notes", "is_ai_generated", "updated_at"],
+        )
+
+    return {
+        "has_itinerary": True,
+        "ai_plan_id": latest_plan.id,
+        "created_count": len(to_create),
+        "updated_count": len(to_update),
+        "removed_count": removed_count,
+        "synced_total_items": len(priced_items),
+        "category_totals": {k: str(v) for k, v in category_totals.items()},
+    }
+
 
