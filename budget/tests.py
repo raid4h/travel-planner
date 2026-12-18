@@ -708,6 +708,11 @@ class BudgetAndExpenseTests(TestCase):
         self.assertEqual(
             AIBudgetProposal.objects.filter(trip__owner=seed_user).count(), 2
         )
+        from itinerary.ai.services import get_recommended_activities_budget
+
+        kyoto_trip = Trip.objects.get(owner=seed_user, title="Kyoto Spring Heritage Tour")
+        self.assertEqual(get_recommended_activities_budget(kyoto_trip), Decimal("260.00"))
+        self.assertEqual(kyoto_trip.ai_budget_proposals.first().proposed_expenses, [])
 
         # 2. Running a second time is 100% idempotent (0 duplicates created)
         out2 = StringIO()
@@ -719,6 +724,11 @@ class BudgetAndExpenseTests(TestCase):
         self.assertEqual(
             AIBudgetProposal.objects.filter(trip__owner=seed_user).count(), 2
         )
+        from itinerary.ai.services import get_recommended_activities_budget
+
+        kyoto_trip = Trip.objects.get(owner=seed_user, title="Kyoto Spring Heritage Tour")
+        self.assertEqual(get_recommended_activities_budget(kyoto_trip), Decimal("260.00"))
+        self.assertEqual(kyoto_trip.ai_budget_proposals.first().proposed_expenses, [])
 
         # 3. --reset cleanly rebuilds expenses & proposals on the existing trips
         Expense.objects.filter(trip__owner=seed_user).first().delete()
@@ -982,6 +992,13 @@ class BudgetAndExpenseTests(TestCase):
             reverse("budget:expense_list", kwargs={"trip_id": self.trip.id})
         )
         self.assertEqual(page_resp.status_code, 200)
+        self.assertContains(page_resp, "Recommend Budget with AI")
+        self.assertContains(page_resp, "Apply Recommended Budget")
+        self.assertContains(page_resp, 'id="ai-categories-section" class="hidden"')
+        self.assertContains(page_resp, 'id="ai-items-section" class="hidden"')
+        self.assertContains(page_resp, 'id="itinerary-sync-banner"')
+        self.assertContains(page_resp, "AI Itinerary Synced:")
+        self.assertContains(page_resp, "From AI Itinerary")
 
         # 1 manual + 3 priced itinerary items = 4 expenses (free 0.00 rest item skipped)
         self.assertEqual(self.trip.expenses.count(), 4)
