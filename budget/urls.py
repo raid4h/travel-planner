@@ -38,6 +38,11 @@ urlpatterns = [
         api_views.TripAIBudgetApplyAPIView.as_view(),
         name="api_ai_apply",
     ),
+    path(
+        "api/trips/<int:trip_id>/budget/sync-itinerary/",
+        api_views.TripItineraryBudgetSyncAPIView.as_view(),
+        name="api_sync_itinerary",
+    ),
     path("", include(router.urls)),
 ]
 

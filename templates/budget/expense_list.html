@@ -87,7 +87,7 @@
           id="btn-ai-propose"
           class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
         >
-          <span>&#10024; Propose Pricing with AI</span>
+          <span>&#10024; Recommend Budget with AI</span>
         </button>
         <a
           href="{% url 'budget:expense_create' trip_id=trip.id %}"
@@ -160,54 +160,83 @@
   <div id="ai-proposal-container" class="hidden rounded-2xl border border-indigo-200 bg-white p-6 shadow-sm">
     <div id="ai-loading-state" class="hidden py-8 text-center">
       <div class="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600"></div>
-      <p class="mt-3 text-sm font-medium text-gray-700">Gemini AI is estimating pricing for {{ trip.destination }} ({{ trip.duration_days }} days, {{ trip.travelers }} traveler{{ trip.travelers|pluralize }})...</p>
+      <p class="mt-3 text-sm font-medium text-gray-700">Gemini AI is calculating a recommended budget for {{ trip.destination }} ({{ trip.duration_days }} days, {{ trip.travelers }} traveler{{ trip.travelers|pluralize }})...</p>
     </div>
 
     <div id="ai-error-state" class="hidden rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"></div>
 
-    <div id="ai-result-state" class="hidden space-y-5">
-      <div class="flex flex-wrap items-start justify-between gap-4 border-b border-gray-100 pb-4">
-        <div>
+    <div id="ai-result-state" class="hidden space-y-4">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="max-w-2xl">
           <span class="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
-            &#10024; Gemini AI Budget Proposal
+            &#10024; Gemini AI Budget Recommendation
           </span>
           <h2 class="mt-1 text-lg font-bold text-gray-900">
             Recommended Budget: <span id="ai-rec-total" class="text-indigo-600"></span>
           </h2>
           <p id="ai-summary-text" class="mt-1 text-sm text-gray-600"></p>
+          <p class="mt-1.5 text-xs text-indigo-700/80">
+            Apply this recommended budget, then generate your day-by-day plan in <a href="{% url 'itinerary:planner' %}" class="font-semibold underline hover:text-indigo-900">AI Itinerary</a> — priced activities sync here automatically by category.
+          </p>
         </div>
 
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2 shrink-0">
           <button
             type="button"
             id="btn-apply-budget-only"
-            class="rounded-lg border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+            class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
           >
-            Apply Recommended Budget Only
+            Apply Recommended Budget
           </button>
           <button
             type="button"
             id="btn-apply-budget-and-items"
-            class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
+            disabled
+            aria-disabled="true"
+            class="hidden rounded-lg bg-slate-200 px-4 py-2 text-xs font-semibold text-slate-400 cursor-not-allowed"
           >
             Apply Budget + Add Proposed Expenses
           </button>
         </div>
       </div>
 
-      <!-- AI Category Pricing Cards -->
-      <div>
+      <!-- AI Category Pricing Cards (Hidden: category allocations stay stored in DB for AI Itinerary) -->
+      <div id="ai-categories-section" class="hidden">
         <h3 class="mb-2.5 text-xs font-semibold uppercase tracking-wide text-gray-500">Category Pricing Breakdown</h3>
         <div id="ai-categories-grid" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
       </div>
 
-      <!-- AI Proposed Expense Items Preview -->
-      <div>
+      <!-- AI Proposed Expense Items Preview (Hidden: itemized expenses now auto-sync from AI Itinerary) -->
+      <div id="ai-items-section" class="hidden">
         <h3 class="mb-2.5 text-xs font-semibold uppercase tracking-wide text-gray-500">Proposed Expense Items</h3>
         <div id="ai-items-list" class="divide-y divide-gray-100 rounded-xl border border-gray-200"></div>
       </div>
     </div>
   </div>
+
+  <!-- AI Itinerary Auto-Sync Status Strip -->
+  {% if itinerary_sync.has_itinerary %}
+  <div id="itinerary-sync-banner" class="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+    <div class="flex items-center gap-2 text-emerald-800">
+      <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-100 font-bold text-emerald-700">&#10003;</span>
+      <span>
+        <strong>AI Itinerary Synced:</strong> {{ itinerary_sync.synced_total_items }} priced itinerary item{{ itinerary_sync.synced_total_items|pluralize }} automatically categorized into your trip expenses below.
+      </span>
+    </div>
+    <a href="{% url 'itinerary:planner' %}" class="font-semibold text-emerald-700 hover:text-emerald-900 underline">
+      Edit in AI Itinerary &rarr;
+    </a>
+  </div>
+  {% else %}
+  <div id="itinerary-sync-banner" class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+    <span>
+      <strong>Step 1:</strong> Recommend &amp; apply a trip budget above &bull; <strong>Step 2:</strong> Generate your schedule in <strong>AI Itinerary</strong> to auto-import priced activities by category.
+    </span>
+    <a href="{% url 'itinerary:planner' %}" class="font-semibold text-brand-600 hover:text-brand-700">
+      Open AI Itinerary &rarr;
+    </a>
+  </div>
+  {% endif %}
 
   <!-- Category Breakdown Summary & Filter Pills -->
   <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -276,7 +305,9 @@
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <p class="truncate text-sm font-semibold text-gray-900">{{ expense.title }}</p>
-              {% if expense.is_ai_generated %}
+              {% if expense.itinerary_item_id %}
+              <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">From AI Itinerary</span>
+              {% elif expense.is_ai_generated %}
               <span class="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">&#10024; AI Proposed</span>
               {% endif %}
             </div>
@@ -320,7 +351,7 @@
       {% else %}
       <div class="py-10 text-center">
         <p class="text-sm text-gray-500">No expenses logged{% if selected_category %} in this category{% endif %} yet.</p>
-        <p class="mt-1 text-xs text-gray-400">Click <strong>&#10024; Propose Pricing with AI</strong> or <strong>+ Add Expense</strong> above to get started.</p>
+        <p class="mt-1 text-xs text-gray-400">Generate an <strong>AI Itinerary</strong> to auto-import activity costs by category, or click <strong>+ Add Expense</strong> above.</p>
       </div>
       {% endif %}
     </div>
@@ -333,6 +364,6 @@
 {% if saved_ai_proposal %}
 {{ saved_ai_proposal|json_script:"saved-ai-proposal-data" }}
 {% endif %}
-<script src="{% static 'js/expenses.js' %}"></script>
+<script src="{% static 'js/expenses.js' %}?v=2"></script>
 {% endblock %}
 

@@ -141,8 +141,8 @@ class Command(BaseCommand):
                 "ai_proposal": {
                     "is_applied": False,
                     "summary": (
-                        "Balanced 6-day Kyoto estimate for 2 travelers covering central machiya lodging, "
-                        "IC transit cards, Nishiki Market dining, and temple entry passes."
+                        "Balanced 6-day Kyoto budget recommendation for 2 travelers covering central machiya lodging, "
+                        "IC transit cards, Nishiki Market dining, and cultural sightseeing passes."
                     ),
                     "categories": [
                         {
@@ -175,44 +175,14 @@ class Command(BaseCommand):
                             "estimated_amount": "150.00",
                             "rationale": "Uji matcha, ceramics, and temple goshuin keepsakes.",
                         },
-                    ],
-                    "proposed_expenses": [
                         {
-                            "title": "Kawaramachi Mid-Range Hotel (5 Nights)",
-                            "category": "accommodation",
-                            "category_label": "Accommodation",
-                            "amount": "1100.00",
-                            "notes": "5 nights x $220 double room",
-                        },
-                        {
-                            "title": "Nishiki Market, Ramen & Izakaya Dining",
-                            "category": "food",
-                            "category_label": "Food",
-                            "amount": "540.00",
-                            "notes": "6 days x 2 travelers",
-                        },
-                        {
-                            "title": "Airport Express & Kyoto Subway Passes",
-                            "category": "transport",
-                            "category_label": "Transport",
-                            "amount": "280.00",
-                            "notes": "Kansai transfer + daily transit",
-                        },
-                        {
-                            "title": "Temples, Tea Ceremony & Cultural Tickets",
-                            "category": "activities",
-                            "category_label": "Activities",
-                            "amount": "260.00",
-                            "notes": "2 travelers guided tea ceremony + shrine entries",
-                        },
-                        {
-                            "title": "Uji Matcha & Craft Souvenirs",
-                            "category": "shopping",
-                            "category_label": "Shopping",
-                            "amount": "150.00",
-                            "notes": "Local artisanal gifts",
+                            "category": "other",
+                            "label": "Other",
+                            "estimated_amount": "70.00",
+                            "rationale": "Data eSIM, coin lockers, and travel buffer.",
                         },
                     ],
+                    "proposed_expenses": [],
                 },
             },
             {
@@ -271,7 +241,7 @@ class Command(BaseCommand):
                 ],
                 "ai_proposal": {
                     "is_applied": True,
-                    "summary": "Applied 4-day solo Munich budget in EUR.",
+                    "summary": "Applied 4-day solo Munich budget recommendation in EUR.",
                     "categories": [
                         {
                             "category": "accommodation",
@@ -280,28 +250,37 @@ class Command(BaseCommand):
                             "rationale": "Central guesthouse for 3 nights.",
                         },
                         {
+                            "category": "food",
+                            "label": "Food",
+                            "estimated_amount": "200.00",
+                            "rationale": "Daily meals and bakery breakfasts.",
+                        },
+                        {
                             "category": "transport",
                             "label": "Transport",
                             "estimated_amount": "95.00",
                             "rationale": "Airport S-Bahn + regional rail pass.",
                         },
-                    ],
-                    "proposed_expenses": [
                         {
-                            "title": "Altstadt Guesthouse (3 Nights)",
-                            "category": "accommodation",
-                            "category_label": "Accommodation",
-                            "amount": "420.00",
-                            "notes": "3 nights x EUR 140 near Marienplatz",
+                            "category": "activities",
+                            "label": "Activities",
+                            "estimated_amount": "140.00",
+                            "rationale": "Residenz Museum and Neuschwanstein Castle tour.",
                         },
                         {
-                            "title": "Bayern Ticket & S-Bahn Airport Transfer",
-                            "category": "transport",
-                            "category_label": "Transport",
-                            "amount": "95.00",
-                            "notes": "Regional rail + metro day passes",
+                            "category": "shopping",
+                            "label": "Shopping",
+                            "estimated_amount": "35.00",
+                            "rationale": "Local souvenirs.",
+                        },
+                        {
+                            "category": "other",
+                            "label": "Other",
+                            "estimated_amount": "30.00",
+                            "rationale": "Station lockers and travel buffer.",
                         },
                     ],
+                    "proposed_expenses": [],
                 },
             },
         ]
@@ -385,16 +364,19 @@ class Command(BaseCommand):
 
             prop_data = bp["ai_proposal"]
             if prop_data and not trip.ai_budget_proposals.exists():
-                items_total = sum(
-                    (Decimal(item["amount"]) for item in prop_data["proposed_expenses"]),
+                categories_total = sum(
+                    (
+                        Decimal(cat_entry["estimated_amount"])
+                        for cat_entry in prop_data["categories"]
+                    ),
                     Decimal("0.00"),
                 )
                 is_applied = prop_data["is_applied"]
                 AIBudgetProposal.objects.create(
                     trip=trip,
                     currency=trip.currency,
-                    recommended_total_budget=items_total,
-                    proposed_items_total=items_total,
+                    recommended_total_budget=categories_total,
+                    proposed_items_total=categories_total,
                     summary=prop_data["summary"],
                     categories=prop_data["categories"],
                     proposed_expenses=prop_data["proposed_expenses"],

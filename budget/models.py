@@ -23,6 +23,13 @@ class Expense(models.Model):
         on_delete=models.CASCADE,
         related_name="expenses",
     )
+    itinerary_item = models.OneToOneField(
+        "itinerary.ItineraryItem",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="synced_expense",
+    )
     title = models.CharField(max_length=150)
     category = models.CharField(
         max_length=20,
