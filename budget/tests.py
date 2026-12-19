@@ -268,7 +268,7 @@ class BudgetAndExpenseTests(TestCase):
             "proposed_expenses": [
                 {"title": "Ryokan Stay", "category": "accommodation", "amount": "725.50", "notes": "3 nights"},
                 {"title": "Nishiki Market & Meals", "category": "food", "amount": 210.25, "notes": "All days"},
-                {"title": "Tea Ceremony", "category": "food", "amount": "64.25", "notes": "2 guests"},
+                {"title": "Tea Ceremony", "category": "activities", "amount": "64.25", "notes": "2 guests"},
             ],
         }
         normalized = _normalize_ai_proposal(raw_ai, "USD")
@@ -276,7 +276,8 @@ class BudgetAndExpenseTests(TestCase):
         self.assertEqual(normalized["proposed_items_total"], "1000.00")
         cat_map = {c["category"]: c for c in normalized["categories"]}
         self.assertEqual(cat_map["accommodation"]["estimated_amount"], "725.50")
-        self.assertEqual(cat_map["food"]["estimated_amount"], "274.50")
+        self.assertEqual(cat_map["food"]["estimated_amount"], "210.25")
+        self.assertEqual(cat_map["activities"]["estimated_amount"], "64.25")
         self.assertEqual(cat_map["food"]["rationale"], "Ramen & street markets")
 
     def test_ai_proposal_persisted_in_db_and_applied_by_id(self):
@@ -291,7 +292,10 @@ class BudgetAndExpenseTests(TestCase):
 
         ai_payload = {
             "summary": "Persisted Tokyo proposal.",
-            "categories": [{"category": "accommodation", "rationale": "Central hotel"}],
+            "categories": [
+                {"category": "accommodation", "rationale": "Central hotel"},
+                {"category": "activities", "estimated_amount": 200, "rationale": "Shrines & museums"},
+            ],
             "proposed_expenses": [
                 {
                     "title": "Shibuya Hotel",
@@ -302,7 +306,7 @@ class BudgetAndExpenseTests(TestCase):
                 {
                     "title": "Metro & Shinkansen",
                     "category": "transport",
-                    "amount": 350,
+                    "amount": 150,
                     "notes": "Rail passes",
                 },
             ],
@@ -704,6 +708,11 @@ class BudgetAndExpenseTests(TestCase):
         self.assertEqual(
             AIBudgetProposal.objects.filter(trip__owner=seed_user).count(), 2
         )
+        from itinerary.ai.services import get_recommended_activities_budget
+
+        kyoto_trip = Trip.objects.get(owner=seed_user, title="Kyoto Spring Heritage Tour")
+        self.assertEqual(get_recommended_activities_budget(kyoto_trip), Decimal("260.00"))
+        self.assertEqual(kyoto_trip.ai_budget_proposals.first().proposed_expenses, [])
 
         # 2. Running a second time is 100% idempotent (0 duplicates created)
         out2 = StringIO()
@@ -715,6 +724,11 @@ class BudgetAndExpenseTests(TestCase):
         self.assertEqual(
             AIBudgetProposal.objects.filter(trip__owner=seed_user).count(), 2
         )
+        from itinerary.ai.services import get_recommended_activities_budget
+
+        kyoto_trip = Trip.objects.get(owner=seed_user, title="Kyoto Spring Heritage Tour")
+        self.assertEqual(get_recommended_activities_budget(kyoto_trip), Decimal("260.00"))
+        self.assertEqual(kyoto_trip.ai_budget_proposals.first().proposed_expenses, [])
 
         # 3. --reset cleanly rebuilds expenses & proposals on the existing trips
         Expense.objects.filter(trip__owner=seed_user).first().delete()
@@ -876,6 +890,166 @@ class BudgetAndExpenseTests(TestCase):
         self.assertEqual(Trip.objects.filter(owner_id=owner_id).count(), 0)
         self.assertEqual(Expense.objects.count(), 0)
         self.assertEqual(AIBudgetProposal.objects.count(), 0)
+
+    def test_category_only_budget_ai_integrates_with_itinerary_and_autosyncs_expenses(self):
+        from itinerary.ai.services import get_recommended_activities_budget
+        from itinerary.models import AIPlan, ItineraryItem
+
+        from .services import sync_itinerary_to_budget_expenses
+
+        # 1. Prompt explicitly forbids generating an itinerary and requests 6-category estimates only
+        prompt = _build_budget_prompt(self.trip)
+        self.assertNotIn("proposed_expenses", prompt)
+        self.assertIn("do NOT generate a day-by-day itinerary", prompt)
+
+        # 2. Pure 6-category AI response (no proposed_expenses) normalizes & persists cleanly
+        cat_only_payload = {
+            "summary": "6-category recommended budget for Tokyo.",
+            "categories": [
+                {"category": "accommodation", "estimated_amount": 1100, "rationale": "5 nights hotel"},
+                {"category": "food", "estimated_amount": 500, "rationale": "Daily meals"},
+                {"category": "transport", "estimated_amount": 250, "rationale": "Metro & airport train"},
+                {"category": "activities", "estimated_amount": 400, "rationale": "Museums & shrines"},
+                {"category": "shopping", "estimated_amount": 150, "rationale": "Souvenirs"},
+                {"category": "other", "estimated_amount": 100, "rationale": "SIM & buffer"},
+            ],
+        }
+        ok_resp = MagicMock(status_code=200)
+        ok_resp.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": json.dumps(cat_only_payload)}]}}]
+        }
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test_key", "GEMINI_API_KEYS": ""}):
+            with patch("budget.services.requests.post", return_value=ok_resp):
+                proposal = propose_trip_budget_with_ai(self.trip)
+
+        self.assertEqual(proposal["recommended_total_budget"], "2500.00")
+        self.assertEqual(proposal["proposed_expenses"], [])
+
+        # Member 3's get_recommended_activities_budget reads our saved proposal seamlessly!
+        act_budget = get_recommended_activities_budget(self.trip)
+        self.assertEqual(act_budget, Decimal("400.00"))
+
+        # 3. Manual expense added by user (e.g. Accommodation) must stay untouched during itinerary auto-sync
+        manual_hotel = Expense.objects.create(
+            trip=self.trip,
+            title="Shinjuku Hotel Booking",
+            category=Expense.Category.ACCOMMODATION,
+            amount=Decimal("1050.00"),
+            date=self.trip.start_date,
+            is_ai_generated=False,
+        )
+
+        # 4. Simulate Member 3's generated AIPlan with priced & free (0.00) items across types
+        plan = AIPlan.objects.create(trip=self.trip, status=AIPlan.Status.GENERATED)
+        food_item = ItineraryItem.objects.create(
+            ai_plan=plan,
+            day_number=1,
+            time_block="Morning",
+            title="Tsukiji Sushi Breakfast",
+            description="Fresh sushi set",
+            activity_type="food",
+            location="Tsukiji Outer Market",
+            estimated_cost=Decimal("45.00"),
+            order=0,
+        )
+        sight_item = ItineraryItem.objects.create(
+            ai_plan=plan,
+            day_number=2,
+            time_block="Afternoon",
+            title="TeamLab Planets Ticket",
+            description="Digital art museum",
+            activity_type="sightseeing",
+            location="Toyosu",
+            estimated_cost=Decimal("38.00"),
+            order=1,
+        )
+        trans_item = ItineraryItem.objects.create(
+            ai_plan=plan,
+            day_number=3,
+            time_block="Evening",
+            title="Narita Express Return",
+            description="Airport train",
+            activity_type="transport",
+            location="Tokyo Station",
+            estimated_cost=Decimal("32.00"),
+            order=2,
+        )
+        free_rest_item = ItineraryItem.objects.create(
+            ai_plan=plan,
+            day_number=2,
+            time_block="Evening",
+            title="Hotel Lounge Rest",
+            description="Free evening relaxation",
+            activity_type="rest",
+            location="Shinjuku",
+            estimated_cost=Decimal("0.00"),
+            order=3,
+        )
+
+        # Opening the trip's HTML Budget page auto-syncs priced itinerary items category-wise!
+        self.client.force_login(self.user)
+        page_resp = self.client.get(
+            reverse("budget:expense_list", kwargs={"trip_id": self.trip.id})
+        )
+        self.assertEqual(page_resp.status_code, 200)
+        self.assertContains(page_resp, "Recommend Budget with AI")
+        self.assertContains(page_resp, "Apply Recommended Budget")
+        self.assertContains(page_resp, 'id="ai-categories-section" class="hidden"')
+        self.assertContains(page_resp, 'id="ai-items-section" class="hidden"')
+        self.assertContains(page_resp, 'id="itinerary-sync-banner"')
+        self.assertContains(page_resp, "AI Itinerary Synced:")
+        self.assertContains(page_resp, "From AI Itinerary")
+
+        # 1 manual + 3 priced itinerary items = 4 expenses (free 0.00 rest item skipped)
+        self.assertEqual(self.trip.expenses.count(), 4)
+        self.assertFalse(Expense.objects.filter(itinerary_item=free_rest_item).exists())
+        self.assertTrue(Expense.objects.filter(pk=manual_hotel.pk).exists())
+
+        synced_sight = Expense.objects.get(itinerary_item=sight_item)
+        self.assertEqual(synced_sight.category, Expense.Category.ACTIVITIES)
+        self.assertEqual(synced_sight.date, self.trip.start_date + timedelta(days=1))
+        self.assertTrue(synced_sight.is_ai_generated)
+
+        synced_food = Expense.objects.get(itinerary_item=food_item)
+        self.assertEqual(synced_food.category, Expense.Category.FOOD)
+
+        synced_trans = Expense.objects.get(itinerary_item=trans_item)
+        self.assertEqual(synced_trans.category, Expense.Category.TRANSPORT)
+
+        # 5. If Member 3 edits an activity's cost/title in Itinerary Planner, auto-sync updates in-place (no duplicates!)
+        sight_item.title = "TeamLab Planets VIP Entry"
+        sight_item.estimated_cost = Decimal("55.00")
+        sight_item.save()
+
+        sync_res = sync_itinerary_to_budget_expenses(self.trip)
+        self.assertEqual(sync_res["created_count"], 0)
+        self.assertEqual(sync_res["updated_count"], 1)
+        self.assertEqual(self.trip.expenses.count(), 4)
+        synced_sight.refresh_from_db()
+        self.assertEqual(synced_sight.title, "TeamLab Planets VIP Entry")
+        self.assertEqual(synced_sight.amount, Decimal("55.00"))
+
+        # 6. If Member 3 regenerates a brand-new AIPlan, old plan's synced expenses are replaced cleanly
+        new_plan = AIPlan.objects.create(trip=self.trip, status=AIPlan.Status.GENERATED)
+        new_act = ItineraryItem.objects.create(
+            ai_plan=new_plan,
+            day_number=1,
+            time_block="Morning",
+            title="Meiji Shrine Guided Walk",
+            description="Cultural tour",
+            activity_type="activity",
+            location="Harajuku",
+            estimated_cost=Decimal("25.00"),
+            order=0,
+        )
+        regen_sync = sync_itinerary_to_budget_expenses(self.trip)
+        self.assertEqual(regen_sync["removed_count"], 3)
+        self.assertEqual(regen_sync["created_count"], 1)
+        # Manual hotel expense + 1 new itinerary expense = 2 total
+        self.assertEqual(self.trip.expenses.count(), 2)
+        self.assertTrue(Expense.objects.filter(pk=manual_hotel.pk).exists())
+        self.assertTrue(Expense.objects.filter(itinerary_item=new_act).exists())
+
 
 
 

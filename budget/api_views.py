@@ -15,6 +15,7 @@ from .services import (
     get_trip_budget_summary,
     propose_trip_budget_with_ai,
     set_trip_budget,
+    sync_itinerary_to_budget_expenses,
 )
 
 
@@ -80,11 +81,15 @@ class TripBudgetSummaryAPIView(APIView):
 
     def get(self, request, trip_id):
         trip = self._get_trip(request, trip_id)
+        itinerary_sync = sync_itinerary_to_budget_expenses(trip)
         summary = get_trip_budget_summary(trip)
-        expenses = ExpenseSerializer(trip.expenses.all(), many=True).data
+        expenses = ExpenseSerializer(
+            trip.expenses.select_related("itinerary_item").all(), many=True
+        ).data
         return Response(
             {
                 "summary": _serialize_summary(summary),
+                "itinerary_sync": itinerary_sync,
                 "expenses": expenses,
             }
         )
@@ -176,5 +181,27 @@ class TripAIBudgetApplyAPIView(APIView):
                 "summary": _serialize_summary(summary),
                 "expenses": expenses,
             }
+        )
+
+
+class TripItineraryBudgetSyncAPIView(APIView):
+    """Syncs the trip's latest generated AI Itinerary items category-wise into Budget expenses."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, trip_id):
+        trip = get_object_or_404(Trip, pk=trip_id, owner=request.user)
+        sync_result = sync_itinerary_to_budget_expenses(trip)
+        summary = get_trip_budget_summary(trip)
+        expenses = ExpenseSerializer(
+            trip.expenses.select_related("itinerary_item").all(), many=True
+        ).data
+        return Response(
+            {
+                "itinerary_sync": sync_result,
+                "summary": _serialize_summary(summary),
+                "expenses": expenses,
+            },
+            status=status.HTTP_200_OK,
         )
 

@@ -17,6 +17,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "trip",
+            "itinerary_item",
             "title",
             "category",
             "category_display",
@@ -29,6 +30,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "id",
+            "itinerary_item",
             "category_display",
             "is_ai_generated",
             "created_at",

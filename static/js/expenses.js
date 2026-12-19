@@ -134,10 +134,10 @@
     });
   }
 
-  async function applyProposal(includeExpenses) {
+  async function applyProposal() {
     if (!activeProposalId) return;
-    applyBudgetOnlyBtn.disabled = true;
-    applyBothBtn.disabled = true;
+    if (applyBudgetOnlyBtn) applyBudgetOnlyBtn.disabled = true;
+    if (applyBothBtn) applyBothBtn.disabled = true;
 
     try {
       const resp = await fetch(applyUrl, {
@@ -149,8 +149,8 @@
         body: JSON.stringify({
           proposal_id: activeProposalId,
           apply_budget: true,
-          apply_expenses: includeExpenses,
-          replace_existing_ai: true,
+          apply_expenses: false,
+          replace_existing_ai: false,
         }),
       });
       const data = await resp.json();
@@ -161,21 +161,19 @@
     } catch (err) {
       aiError.textContent = err.message || "Error saving AI proposal.";
       aiError.classList.remove("hidden");
-      applyBudgetOnlyBtn.disabled = false;
-      applyBothBtn.disabled = false;
+      if (applyBudgetOnlyBtn) applyBudgetOnlyBtn.disabled = false;
     }
   }
 
   if (applyBudgetOnlyBtn) {
     applyBudgetOnlyBtn.addEventListener("click", function () {
-      applyProposal(false);
+      applyProposal();
     });
   }
 
+  // Disabled: itemized expenses are now auto-synced category-wise from AI Itinerary.
   if (applyBothBtn) {
-    applyBothBtn.addEventListener("click", function () {
-      applyProposal(true);
-    });
+    applyBothBtn.disabled = true;
   }
 })();
 
